@@ -392,7 +392,7 @@ def render_shell(
 <body bgcolor="#008080" text="#000000" link="#000080" vlink="#800080">
 
 <center>
-<table width="99%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="#C0C0C0" style="max-width: 960px;">
+<table width="99%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="#C0C0C0" style="max-width: 1024px;">
 <tr><td>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" class="win-inner">
 
@@ -658,36 +658,37 @@ def render_hub_home(
     )
 
     body = f"""
-  <!-- Top Web Search & Direct URL Strip (2 clean rows for 800x600 IE 5+) -->
+  <!-- Top Web Search & Direct URL Strip (fluid 800x600 -> 1024x768, IE 5+ safe) -->
   <tr>
     <td style="padding: 5px 5px 2px 5px;">
       <div class="group-panel">
-        <table width="100%" cellpadding="2" cellspacing="0" border="0">
-          <tr>
-            <td width="76" nowrap><b>Web Search:</b></td>
-            <td>
-              <form method="GET" action="/search" style="margin: 0;">
-                <input type="text" name="q" size="34" class="input98">&nbsp;
+        <form method="GET" action="/search" style="margin: 0;">
+          <table width="100%" cellpadding="2" cellspacing="0" border="0">
+            <tr>
+              <td width="82" nowrap><b>Web&nbsp;Search:</b></td>
+              <td width="100%"><input type="text" name="q" class="input98" style="width: 99%; box-sizing: border-box;"></td>
+              <td nowrap>
                 <select name="mode" class="input98">
                   <option value="reader">Fast Reader (IE 5)</option>
                   <option value="browservice">Browservice (Google)</option>
                   <option value="frogfind">FrogFind</option>
-                </select>&nbsp;
-                <input type="submit" value="Search" class="btn98">
-              </form>
-            </td>
-          </tr>
-          <tr>
-            <td width="76" nowrap><b>Go URL:</b></td>
-            <td>
-              <form method="GET" action="/go-url" style="margin: 0;">
-                <input type="text" name="url" value="https://" size="38" class="input98">&nbsp;
+                </select>&nbsp;<input type="submit" value="Search" class="btn98">
+              </td>
+            </tr>
+          </table>
+        </form>
+        <form method="GET" action="/go-url" style="margin: 0;">
+          <table width="100%" cellpadding="2" cellspacing="0" border="0">
+            <tr>
+              <td width="82" nowrap><b>Go&nbsp;URL:</b></td>
+              <td width="100%"><input type="text" name="url" value="https://" class="input98" style="width: 99%; box-sizing: border-box;"></td>
+              <td nowrap>
                 <input type="submit" name="via" value="Reader" class="btn98">
                 <input type="submit" name="via" value="Browservice" class="btn98">
-              </form>
-            </td>
-          </tr>
-        </table>
+              </td>
+            </tr>
+          </table>
+        </form>
       </div>
     </td>
   </tr>
@@ -1926,7 +1927,7 @@ def render_admin_login_page(next_path, host_display, has_banner, msg=None, err=N
     body = f"""
   <tr>
     <td style="padding: 20px 10px;" align="center">
-      <table width="380" cellpadding="0" cellspacing="0" border="0" class="win98-window" style="width:380px;">
+      <table width="380" cellpadding="0" cellspacing="0" border="0" class="win-outer" style="width:380px;">
         <tr>
           <td class="titlebar">
             <img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;
