@@ -889,10 +889,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 elif action == "unsuspend":
                     self.server.oscar_api.update_account(sn, suspended_status="")
                     self._redirect_with_flash(back_aim, msg=f"Unsuspended '{sn}'.")
-                elif action == "set_admin":
+                elif action == "set_bot":
                     val = form.get("value") == "1"
-                    self.server.oscar_api.update_account(sn, is_admin=val)
-                    self._redirect_with_flash(back_aim, msg=f"Set admin={val} for '{sn}'.")
+                    self.server.oscar_api.update_account(sn, is_bot=val)
+                    self._redirect_with_flash(back_aim, msg=f"{'Marked' if val else 'Unmarked'} '{sn}' as Bot.")
                 else:
                     self._redirect_with_flash(back_aim, err="Unknown account flag action.")
             except OscarAPIError as exc:
@@ -944,20 +944,21 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._redirect_with_flash(back_aim, err=str(exc))
             return
 
-        if raw_path == "/admin/aim/popup":
+        if raw_path in ("/admin/aim/broadcast", "/admin/aim/popup"):
+            sender = (form.get("from") or "").strip()
             message = (form.get("message") or "").strip()
             url = (form.get("url") or "").strip()
-            broadcast = form.get("broadcast") == "1"
-            recipient = (form.get("recipient") or "").strip()
-            if not message:
-                self._redirect_with_flash(back_aim, err="Popup message is required.")
+            include_offline = form.get("include_offline") == "1"
+            if not sender or not message:
+                self._redirect_with_flash(back_aim, err="From account and broadcast message are required.")
                 return
-            if not broadcast and not recipient:
-                self._redirect_with_flash(back_aim, err="Check Broadcast or enter a recipient.")
-                return
+            full_text = f"{message} ({url})" if url else message
             try:
-                self.server.oscar_api.send_popup(message=message, recipients=[recipient] if not broadcast else None, broadcast=broadcast, url=url)
-                self._redirect_with_flash(back_aim, msg="Sent AIM popup.")
+                sent, errs = self.server.oscar_api.broadcast_im(sender, full_text, include_offline=include_offline)
+                if errs:
+                    self._redirect_with_flash(back_aim, msg=f"Broadcast sent to {sent} user(s); {len(errs)} failed ({errs[0]}).")
+                else:
+                    self._redirect_with_flash(back_aim, msg=f"Broadcast announcement sent from '{sender}' to {sent} user(s).")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
             return

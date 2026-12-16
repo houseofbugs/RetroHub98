@@ -112,12 +112,34 @@ class OscarAdminClient:
             },
         )
 
-    def send_popup(self, message, recipients=None, broadcast=False, url=""):
-        payload = {"message": message, "width": 340, "height": 180}
-        if broadcast:
-            payload["broadcast"] = True
+    def broadcast_im(self, sender, text, include_offline=False):
+        """Send an announcement IM to all online users (or all registered users)."""
+        sender_norm = sender.strip().lower()
+        if include_offline:
+            targets = [
+                u.get("screen_name", "")
+                for u in self.list_users()
+                if u.get("screen_name") and u.get("screen_name", "").strip().lower() != sender_norm
+            ]
         else:
-            payload["recipients"] = recipients or []
-        if url:
-            payload["url"] = url
-        return self._request("POST", "/popup", payload)
+            sess_data = self.list_sessions()
+            targets = [
+                s.get("screen_name", "")
+                for s in (sess_data.get("sessions") or [])
+                if s.get("screen_name") and s.get("screen_name", "").strip().lower() != sender_norm
+            ]
+        if not targets:
+            raise OscarAPIError(
+                "No target recipients found."
+                if include_offline
+                else "No other users are currently online. Check 'Include offline users' to queue offline IMs."
+            )
+        sent = 0
+        errors = []
+        for rcpt in targets:
+            try:
+                self.send_im(sender, rcpt, text, store_offline=include_offline)
+                sent += 1
+            except OscarAPIError as exc:
+                errors.append(f"{rcpt}: {exc}")
+        return sent, errors

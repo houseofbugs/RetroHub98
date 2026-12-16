@@ -1233,10 +1233,6 @@ def render_aim_admin_page(
         flags = []
         if is_online:
             flags.append('<span class="badge-on">Online</span>')
-        if u.get("is_admin"):
-            flags.append('<span class="tag-pill">Admin</span>')
-        if u.get("is_aol"):
-            flags.append('<span class="tag-pill">AOL</span>')
         if u.get("is_bot"):
             flags.append('<span class="tag-pill">Bot</span>')
         if u.get("suspended_status"):
@@ -1245,8 +1241,8 @@ def render_aim_admin_page(
 
         susp_action = "unsuspend" if u.get("suspended_status") else "suspend"
         susp_label = "Unsuspend" if u.get("suspended_status") else "Suspend"
-        admin_val = "0" if u.get("is_admin") else "1"
-        admin_label = "-Admin" if u.get("is_admin") else "+Admin"
+        bot_val = "0" if u.get("is_bot") else "1"
+        bot_label = "-Bot" if u.get("is_bot") else "+Bot"
 
         user_rows.append(
             f'<tr class="{cls}">'
@@ -1264,9 +1260,9 @@ def render_aim_admin_page(
             f'    <input type="submit" value="{susp_label}" class="btn98-sm"></form>&nbsp;'
             f'  <form method="POST" action="/admin/aim/flags" style="display:inline; margin:0;">'
             f'    <input type="hidden" name="screen_name" value="{esc_sn}">'
-            f'    <input type="hidden" name="action" value="set_admin">'
-            f'    <input type="hidden" name="value" value="{admin_val}">'
-            f'    <input type="submit" value="{admin_label}" class="btn98-sm"></form>&nbsp;'
+            f'    <input type="hidden" name="action" value="set_bot">'
+            f'    <input type="hidden" name="value" value="{bot_val}">'
+            f'    <input type="submit" value="{bot_label}" class="btn98-sm"></form>&nbsp;'
             f'  <form method="POST" action="/admin/aim/delete-user" style="display:inline; margin:0;">'
             f'    <input type="hidden" name="screen_name" value="{esc_sn}">'
             f'    <input type="submit" value="Delete" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
@@ -1419,13 +1415,13 @@ def render_aim_admin_page(
           <td width="2%">&nbsp;</td>
           <td width="49%" valign="top">
             <div class="group-panel">
-              <div class="card-title">Broadcast / Classic AIM Popup Alert</div>
-              <form method="POST" action="/admin/aim/popup" style="margin: 6px 0 0 0;">
+              <div class="card-title">Broadcast IM Announcement</div>
+              <form method="POST" action="/admin/aim/broadcast" style="margin: 6px 0 0 0;">
                 <table width="100%" cellpadding="2" cellspacing="0" border="0">
-                  <tr><td width="80"><b>Target:</b></td><td><input type="text" name="recipient" size="14" class="input98"> <label><input type="checkbox" name="broadcast" value="1" checked> Broadcast ALL</label></td></tr>
+                  <tr><td width="80"><b>From:</b></td><td><input type="text" name="from" value="{html.escape(users[0].get('screen_name', '') if users else '')}" size="16" class="input98"> <span style="font-size:10px; color:#555;">(existing account)</span></td></tr>
                   <tr><td><b>Message:</b></td><td><input type="text" name="message" size="30" class="input98" style="width:95%;"></td></tr>
                   <tr><td><b>URL (opt):</b></td><td><input type="text" name="url" size="30" class="input98" style="width:95%;"></td></tr>
-                  <tr><td>&nbsp;</td><td><input type="submit" value="Send AIM Popup" class="btn98"></td></tr>
+                  <tr><td>&nbsp;</td><td><label><input type="checkbox" name="include_offline" value="1"> Include offline users</label>&nbsp;&nbsp;<input type="submit" value="Broadcast IM" class="btn98"></td></tr>
                 </table>
               </form>
             </div>
