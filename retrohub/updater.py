@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from . import APP_NAME, __version__
@@ -74,8 +75,8 @@ def detect_browservice_info(exe_path):
 
 class AutoUpdater:
     """
-    Checks a Digital Forge Systems JSON manifest (e.g. https://dfsys.it/retrohub98/latest.json)
-    or GitHub Releases API for newer RetroHub 98 installers, verifies SHA-256, and applies
+    Checks GitHub Releases API (default: https://api.github.com/repos/houseofbugs/RetroHub98/releases/latest)
+    or a custom JSON manifest for newer RetroHub 98 installers, verifies SHA-256, and applies
     one-click silent updates from Web UI, System Tray, or CLI (--update).
     """
 
@@ -182,14 +183,19 @@ class AutoUpdater:
                                 break
                 except Exception:
                     pass
+            notes_text = (data.get("body") or "").strip()[:1500]
+            chr_ver = ""
+            m_chr = re.search(r"Chromium\s+([0-9]+(?:\.[0-9]+)+)", f"{data.get('name') or ''} {notes_text}", re.IGNORECASE)
+            if m_chr:
+                chr_ver = m_chr.group(1)
             return {
                 "version": ver,
                 "published_at": str(data.get("published_at") or "")[:10],
-                "chromium_version": "",
+                "chromium_version": chr_ver,
                 "download_url": dl_url,
                 "sha256": sha256,
                 "size_bytes": size_bytes,
-                "notes": (data.get("body") or "").strip()[:1500],
+                "notes": notes_text,
                 "source": source_url,
             }
 
@@ -233,6 +239,16 @@ class AutoUpdater:
             if newer:
                 return True, f"Update available: RetroHub 98 v{info['version']}"
             return True, f"RetroHub 98 v{__version__} is up to date."
+        except urllib.error.HTTPError as exc:
+            with self._lock:
+                self.last_checked = time.strftime("%Y-%m-%d %H:%M")
+                if exc.code == 404 and "api.github.com" in manifest_url:
+                    self.state = "up_to_date"
+                    self.last_error = ""
+                    return True, "No published GitHub release found yet (or repository is private)."
+                self.state = "error"
+                self.last_error = f"Update check failed: HTTP {exc.code}"
+            return False, self.last_error
         except Exception as exc:
             with self._lock:
                 self.last_checked = time.strftime("%Y-%m-%d %H:%M")

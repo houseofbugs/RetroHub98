@@ -30,7 +30,7 @@ def main():
     parser = argparse.ArgumentParser(description="Generate latest.json update manifest for RetroHub 98")
     parser.add_argument("--installer", required=True, help="Path to RetroHub98-Setup-*.exe")
     parser.add_argument("--version", default=__version__, help="Release version (default: retrohub.__version__)")
-    parser.add_argument("--download-url", default="", help="Public download URL (default: https://dfsys.it/retrohub98/<filename>)")
+    parser.add_argument("--download-url", default="", help="Public download URL (default: GitHub Releases download URL)")
     parser.add_argument("--notes", default="", help="Release notes text")
     parser.add_argument("--browservice-exe", default=os.path.join(ROOT, "vendor", "browservice", "browservice.exe"))
     parser.add_argument("--out-dir", default=os.path.join(ROOT, "dist", "installer"))
@@ -45,7 +45,7 @@ def main():
     digest = sha256_file(inst_path)
     size_bytes = os.path.getsize(inst_path)
     bv_info = detect_browservice_info(args.browservice_exe)
-    dl_url = args.download_url or f"https://dfsys.it/retrohub98/{fname}"
+    dl_url = args.download_url or f"https://github.com/houseofbugs/RetroHub98/releases/download/v{args.version}/{fname}"
     notes = args.notes or (
         f"RetroHub 98 v{args.version} (Digital Forge Systems) — "
         f"Bundles Browservice with Chromium {bv_info['chromium_version']} and Open OSCAR Server."

@@ -14,7 +14,7 @@ DEFAULT_CONFIG = {
         "host": "0.0.0.0",
         "port": 80,
         "upload_dir": "",
-        "admin_password": "",
+        "admin_password": "P4ssw0rd",
     },
     "browservice": {
         "enabled": True,
@@ -57,6 +57,7 @@ DEFAULT_CONFIG = {
     },
     "portal": {
         "weather_location": "",
+        "temp_unit": "F",
         "show_weather": True,
         "show_news": True,
         "bookmarks": DEFAULT_BOOKMARKS,
@@ -65,7 +66,7 @@ DEFAULT_CONFIG = {
     "updater": {
         "auto_check": True,
         "check_interval_hours": 12,
-        "manifest_url": "https://dfsys.it/retrohub98/latest.json",
+        "manifest_url": "https://api.github.com/repos/houseofbugs/RetroHub98/releases/latest",
     },
 }
 
@@ -221,6 +222,19 @@ class ConfigStore:
                     self._data = _deep_merge(DEFAULT_CONFIG, loaded)
                 except Exception:
                     self._data = copy.deepcopy(DEFAULT_CONFIG)
+                dirty = False
+                if not (self._data["hub"].get("admin_password") or "").strip():
+                    self._data["hub"]["admin_password"] = DEFAULT_CONFIG["hub"]["admin_password"]
+                    dirty = True
+                if (self._data["portal"].get("temp_unit") or "").upper() not in ("F", "C"):
+                    self._data["portal"]["temp_unit"] = "F"
+                    dirty = True
+                cur_murl = (self._data.get("updater", {}).get("manifest_url") or "").strip()
+                if not cur_murl or cur_murl == "https://dfsys.it/retrohub98/latest.json":
+                    self._data.setdefault("updater", {})["manifest_url"] = DEFAULT_CONFIG["updater"]["manifest_url"]
+                    dirty = True
+                if dirty:
+                    self.save()
             else:
                 self._data = copy.deepcopy(DEFAULT_CONFIG)
                 self.save()

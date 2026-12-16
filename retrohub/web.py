@@ -1,13 +1,16 @@
 """RetroHub 98 HTTP Server: Start Page, File Drop, HTTPS Reader, RetroClip, Toolbox, AIM Admin & Settings."""
 
-import base64
+import hmac
 import html
+import http.cookies
 import http.server
 import os
 import re
+import secrets
 import socket
 import socketserver
 import sys
+import threading
 import time
 import urllib.parse
 
@@ -28,6 +31,7 @@ from .oscar_api import OscarAdminClient, OscarAPIError
 from .portal import PortalDataCache, RetroClipStore
 from .reader import fetch_reader_image, fetch_reader_page, search_web_ddg
 from .templates import (
+    render_admin_login_page,
     render_aim_admin_page,
     render_aim_hub_page,
     render_clip_page,
@@ -55,7 +59,43 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.oscar_api = OscarAdminClient(config_store)
         self.portal_cache = PortalDataCache(config_store)
         self.clips = RetroClipStore(config_store)
+        self._auth_lock = threading.Lock()
+        self._admin_sessions = {}  # token -> expiry timestamp
         super().__init__(server_address, handler_class)
+
+    def create_admin_session(self, ttl_seconds=86400):
+        now = time.time()
+        token = secrets.token_hex(24)
+        with self._auth_lock:
+            self._admin_sessions = {k: v for k, v in self._admin_sessions.items() if v > now}
+            self._admin_sessions[token] = now + ttl_seconds
+        return token
+
+    def validate_admin_session(self, token, ttl_seconds=86400):
+        if not token:
+            return False
+        now = time.time()
+        with self._auth_lock:
+            exp = self._admin_sessions.get(token)
+            if exp is None or exp <= now:
+                self._admin_sessions.pop(token, None)
+                return False
+            self._admin_sessions[token] = now + ttl_seconds
+            return True
+
+    def revoke_admin_session(self, token):
+        if not token:
+            return
+        with self._auth_lock:
+            self._admin_sessions.pop(token, None)
+
+    def revoke_other_admin_sessions(self, keep_token=None):
+        with self._auth_lock:
+            if keep_token and keep_token in self._admin_sessions:
+                exp = self._admin_sessions[keep_token]
+                self._admin_sessions = {keep_token: exp}
+            else:
+                self._admin_sessions = {}
 
     def server_bind(self):
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -108,9 +148,12 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 
-    def _send_redirect(self, location):
+    def _send_redirect(self, location, extra_headers=None):
         body = f'<html><body>Redirecting to <a href="{html.escape(location)}">{html.escape(location)}</a></body></html>'.encode("utf-8")
-        self._send_bytes(302, "text/html; charset=utf-8", body, {"Location": location})
+        headers = {"Location": location}
+        if extra_headers:
+            headers.update(extra_headers)
+        self._send_bytes(302, "text/html; charset=utf-8", body, headers)
 
     def _send_error_page(self, status_code, title, message):
         body = f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
@@ -125,25 +168,35 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 </body></html>""".encode("utf-8")
         self._send_bytes(status_code, "text/html; charset=utf-8", body)
 
+    def _get_admin_password(self):
+        return (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip() or "P4ssw0rd"
+
+    def _get_admin_cookie(self):
+        raw_cookie = self.headers.get("Cookie", "")
+        if not raw_cookie:
+            return ""
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(raw_cookie)
+        except Exception:
+            return ""
+        morsel = c.get("retrohub_admin")
+        return morsel.value if morsel else ""
+
+    def _safe_admin_next(self, nxt):
+        nxt = (nxt or "").strip()
+        if nxt.startswith("/admin") and not nxt.startswith("//") and not nxt.startswith("/admin/login") and not nxt.startswith("/admin/logout"):
+            return nxt
+        return "/admin/settings"
+
     def _check_admin_auth(self):
-        admin_pw = (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip()
-        if not admin_pw:
+        if self.server.validate_admin_session(self._get_admin_cookie()):
             return True
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth[6:].strip()).decode("utf-8", errors="replace")
-                _, _, pw = decoded.partition(":")
-                if pw == admin_pw:
-                    return True
-            except Exception:
-                pass
-        self._send_bytes(
-            401,
-            "text/html; charset=utf-8",
-            b"<html><body>401 Unauthorized - RetroHub 98 Admin</body></html>",
-            {"WWW-Authenticate": 'Basic realm="RetroHub 98 Admin"'},
-        )
+        if self.command in ("GET", "HEAD"):
+            target = "/admin/login?next=" + urllib.parse.quote(self._safe_admin_next(self.path), safe="")
+            self._send_redirect(target)
+        else:
+            self._redirect_with_flash("/admin/login", err="Please log in to continue.")
         return False
 
     def _read_form_post(self):
@@ -584,6 +637,36 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
+        # Admin Login / Logout (unauthenticated routes)
+        if raw_path == "/admin/login":
+            nxt = self._safe_admin_next(query.get("next", [""])[0])
+            if self.server.validate_admin_session(self._get_admin_cookie()):
+                self._send_redirect(nxt)
+                return
+            page = render_admin_login_page(
+                next_path=nxt,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/admin/logout":
+            self.server.revoke_admin_session(self._get_admin_cookie())
+            self._send_redirect(
+                "/admin/login?msg=" + urllib.parse.quote("Logged out."),
+                {"Set-Cookie": "retrohub_admin=; Path=/; Max-Age=0; HttpOnly"},
+            )
+            return
+
         # Admin Routes (/admin/aim, /admin/settings)
         if raw_path.startswith("/admin"):
             if not self._check_admin_auth():
@@ -822,6 +905,31 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._redirect_with_flash("/aim", err=str(exc))
             return
 
+        # Admin Login / Logout POST
+        if raw_path == "/admin/login":
+            form = self._read_form_post()
+            pw = form.get("password") or ""
+            nxt = self._safe_admin_next(form.get("next") or "")
+            if hmac.compare_digest(pw, self._get_admin_password()):
+                token = self.server.create_admin_session()
+                self._send_redirect(
+                    nxt,
+                    {"Set-Cookie": f"retrohub_admin={token}; Path=/; HttpOnly; SameSite=Lax"},
+                )
+            else:
+                q_next = urllib.parse.quote(nxt, safe="")
+                q_err = urllib.parse.quote("Incorrect password. Please try again.")
+                self._send_redirect(f"/admin/login?next={q_next}&err={q_err}")
+            return
+
+        if raw_path == "/admin/logout":
+            self.server.revoke_admin_session(self._get_admin_cookie())
+            self._send_redirect(
+                "/admin/login?msg=" + urllib.parse.quote("Logged out."),
+                {"Set-Cookie": "retrohub_admin=; Path=/; Max-Age=0; HttpOnly"},
+            )
+            return
+
         # Admin POST actions
         if raw_path.startswith("/admin/"):
             if not self._check_admin_auth():
@@ -1041,8 +1149,12 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if raw_path == "/admin/settings/save-portal":
+            tunit = (form.get("temp_unit") or "F").strip().upper()
+            if tunit not in ("F", "C"):
+                tunit = "F"
             updates = {
                 "weather_location": (form.get("weather_location") or "").strip(),
+                "temp_unit": tunit,
                 "show_weather": form.get("show_weather") == "1",
                 "show_news": form.get("show_news") == "1",
             }
@@ -1089,10 +1201,23 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             updates = {
                 "port": port,
                 "upload_dir": (form.get("upload_dir") or "").strip(),
-                "admin_password": (form.get("admin_password") or "").strip(),
             }
             self.server.cfg.update_section("hub", updates)
             self._redirect_with_flash(back_settings, msg="Saved RetroHub 98 core settings.")
+            return
+
+        if raw_path == "/admin/settings/change-password":
+            new_pw = (form.get("new_password") or "").strip()
+            confirm_pw = (form.get("confirm_password") or "").strip()
+            if len(new_pw) < 4:
+                self._redirect_with_flash(back_settings, err="New password must be at least 4 characters.")
+                return
+            if new_pw != confirm_pw:
+                self._redirect_with_flash(back_settings, err="New passwords do not match.")
+                return
+            self.server.cfg.update_section("hub", {"admin_password": new_pw})
+            self.server.revoke_other_admin_sessions(keep_token=self._get_admin_cookie())
+            self._redirect_with_flash(back_settings, msg="Admin password updated.")
             return
 
         if raw_path == "/admin/settings/save-updater":

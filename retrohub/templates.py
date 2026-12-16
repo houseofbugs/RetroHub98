@@ -485,24 +485,49 @@ def render_hub_home(
 
     # Weather Widget
     weather_html = ""
+    temp_unit = (cfg_data.get("portal", {}).get("temp_unit") or "F").upper()
+    use_c = (temp_unit == "C")
     if weather is not None:
         if weather.get("ok"):
             day_cells = []
             for d in weather.get("days", []):
+                if use_c:
+                    hi = d.get("hi_c")
+                    lo = d.get("lo_c")
+                    if hi is None and isinstance(d.get("hi"), (int, float)):
+                        hi = round((d["hi"] - 32.0) * 5.0 / 9.0)
+                    if lo is None and isinstance(d.get("lo"), (int, float)):
+                        lo = round((d["lo"] - 32.0) * 5.0 / 9.0)
+                    hi = hi if hi is not None else "-"
+                    lo = lo if lo is not None else "-"
+                    unit_sym = "&deg;C"
+                else:
+                    hi = d.get("hi_f", d.get("hi", "-"))
+                    lo = d.get("lo_f", d.get("lo", "-"))
+                    unit_sym = "&deg;F"
                 day_cells.append(
                     f'<td align="center" style="border-left:1px solid #DFDFDF; padding:2px 4px;">'
-                    f'<b>{html.escape(d["date"])}</b><br>{d["hi"]}&deg;/{d["lo"]}&deg;F<br>'
+                    f'<b>{html.escape(d["date"])}</b><br>{hi}&deg;/{lo}{unit_sym}<br>'
                     f'<span style="font-size:10px; color:#555;">{html.escape(d["desc"])}</span></td>'
                 )
+            if use_c:
+                main_temp = f'{weather["temp_c"]}&deg;C'
+                wind_kmh = weather.get("wind_kmh")
+                if wind_kmh is None:
+                    wind_kmh = round(float(weather.get("wind_mph", 0)) * 1.60934)
+                wind_str = f'{wind_kmh} km/h'
+            else:
+                main_temp = f'{weather["temp_f"]}&deg;F'
+                wind_str = f'{weather["wind_mph"]} mph'
             weather_html = (
                 '<div class="group-panel" style="margin-bottom: 8px;">'
                 '<div class="card-title">Local Weather</div>'
                 '<div class="sunken" style="margin-top: 5px; padding: 6px;">'
                 '<table width="100%" cellpadding="2" cellspacing="0" border="0"><tr>'
                 f'<td valign="middle"><b>{html.escape(weather["location"])}</b><br>'
-                f'<span style="font-size:16px; font-weight:bold; color:#000080;">{weather["temp_f"]}&deg;F</span> '
-                f'<span style="color:#555;">({weather["temp_c"]}&deg;C)</span> &mdash; {html.escape(weather["condition"])}<br>'
-                f'<span style="font-size:10px; color:#555;">Wind {weather["wind_mph"]} mph | Humidity {weather["humidity"]}%</span></td>'
+                f'<span style="font-size:16px; font-weight:bold; color:#000080;">{main_temp}</span> '
+                f'&mdash; {html.escape(weather["condition"])}<br>'
+                f'<span style="font-size:10px; color:#555;">Wind {wind_str} | Humidity {weather["humidity"]}%</span></td>'
                 + "".join(day_cells)
                 + '</tr></table></div></div>'
             )
@@ -1334,7 +1359,8 @@ def render_aim_admin_page(
             <td align="right" nowrap>
               <form method="POST" action="/admin/service/oscar/start" style="display:inline; margin:0;"><input type="submit" value="Start" class="btn98"></form>
               <form method="POST" action="/admin/service/oscar/restart" style="display:inline; margin:0;"><input type="submit" value="Restart" class="btn98"></form>
-              <form method="POST" action="/admin/service/oscar/stop" style="display:inline; margin:0;"><input type="submit" value="Stop" class="btn98-danger"></form>
+              <form method="POST" action="/admin/service/oscar/stop" style="display:inline; margin:0;"><input type="submit" value="Stop" class="btn98-danger"></form>&nbsp;
+              <form method="POST" action="/admin/logout" style="display:inline; margin:0;"><input type="submit" value="Log Out" class="btn98"></form>
             </td>
           </tr>
         </table>
@@ -1541,6 +1567,9 @@ def render_settings_page(
     ab_lan_chk = "checked" if acfg.get("expose_lan", False) else ""
     show_w_chk = "checked" if pcfg.get("show_weather", True) else ""
     show_n_chk = "checked" if pcfg.get("show_news", True) else ""
+    temp_unit = (pcfg.get("temp_unit") or "F").upper()
+    temp_f_chk = "checked" if temp_unit != "C" else ""
+    temp_c_chk = "checked" if temp_unit == "C" else ""
 
     bv_log_text = html.escape("\n".join(bv_logs) if bv_logs else "(No logs yet)")
     ab_recent_text = html.escape("\n".join(adblock_status.get("recent_blocked") or []) or "(No ads blocked yet)")
@@ -1586,6 +1615,9 @@ def render_settings_page(
               <td align="right" nowrap valign="top">
                 <form method="POST" action="/admin/update/check" style="display:inline; margin:0;">
                   <input type="submit" value="Check for Updates Now" class="btn98">
+                </form>&nbsp;
+                <form method="POST" action="/admin/logout" style="display:inline; margin:0;">
+                  <input type="submit" value="Log Out" class="btn98">
                 </form>
               </td>
             </tr>
@@ -1594,8 +1626,8 @@ def render_settings_page(
           <form method="POST" action="/admin/settings/save-updater" style="margin: 6px 0 0 0;">
             <table width="100%" cellpadding="2" cellspacing="0" border="0">
               <tr>
-                <td width="160"><b>Update Manifest URL:</b></td>
-                <td><input type="text" name="manifest_url" value="{html.escape(ucfg.get('manifest_url') or '')}" size="48" class="input98"> <span style="font-size:10px; color:#555;">(dfsys.it latest.json or GitHub Releases API)</span></td>
+                <td width="160"><b>Update Source URL:</b></td>
+                <td><input type="text" name="manifest_url" value="{html.escape(ucfg.get('manifest_url') or '')}" size="54" class="input98"> <span style="font-size:10px; color:#555;">(GitHub Releases API or custom latest.json)</span></td>
               </tr>
               <tr>
                 <td>&nbsp;</td>
@@ -1722,6 +1754,13 @@ def render_settings_page(
               <td><input type="text" name="weather_location" value="{html.escape(pcfg.get('weather_location') or '')}" size="28" class="input98"> <span style="color:#555;">(blank = auto-detect by IP)</span></td>
             </tr>
             <tr>
+              <td><b>Temperature Unit:</b></td>
+              <td>
+                <label><input type="radio" name="temp_unit" value="F" {temp_f_chk}> Fahrenheit (&deg;F)</label>&nbsp;&nbsp;
+                <label><input type="radio" name="temp_unit" value="C" {temp_c_chk}> Celsius (&deg;C)</label>
+              </td>
+            </tr>
+            <tr>
               <td><b>Homepage Widgets:</b></td>
               <td>
                 <label><input type="checkbox" name="show_weather" value="1" {show_w_chk}> Show Local Weather</label>&nbsp;&nbsp;
@@ -1759,11 +1798,25 @@ def render_settings_page(
               <td><b>UPLOAD Folder Path:</b></td>
               <td><input type="text" name="upload_dir" value="{html.escape(hcfg.get('upload_dir') or '')}" size="48" class="input98"><br><span style="color:#444;">Active: <code>{html.escape(upload_dir_effective)}</code></span></td>
             </tr>
-            <tr>
-              <td><b>Admin Password (opt):</b></td>
-              <td><input type="password" name="admin_password" value="{html.escape(hcfg.get('admin_password') or '')}" size="20" class="input98"> <span style="color:#444;">(blank = open on LAN; protects /admin/* via Basic Auth)</span></td>
-            </tr>
             <tr><td>&nbsp;</td><td><input type="submit" value="Save Hub Settings" class="btn98"></td></tr>
+          </table>
+        </form>
+      </div>
+
+      <!-- Admin Password -->
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title"><img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;Admin &amp; Portal Settings Password</div>
+        <form method="POST" action="/admin/settings/change-password" style="margin: 6px 0 0 0;">
+          <table width="100%" cellpadding="3" cellspacing="0" border="0">
+            <tr>
+              <td width="180"><b>New Password:</b></td>
+              <td><input type="password" name="new_password" size="24" class="input98"> <span style="color:#444;">(protects Settings &amp; AIM Admin; default is <code>P4ssw0rd</code>)</span></td>
+            </tr>
+            <tr>
+              <td><b>Confirm New Password:</b></td>
+              <td><input type="password" name="confirm_password" size="24" class="input98"></td>
+            </tr>
+            <tr><td>&nbsp;</td><td><input type="submit" value="Change Password" class="btn98"></td></tr>
           </table>
         </form>
       </div>
@@ -1782,6 +1835,59 @@ def render_settings_page(
         body,
         f"Data: {html.escape(data_dir)}",
         f"Active Port: {active_port}",
+        host_display,
+        has_banner=has_banner,
+        msg=msg,
+        err=err,
+    )
+
+
+def render_admin_login_page(next_path, host_display, has_banner, msg=None, err=None):
+    """Password-only Windows 98 Admin Login dialog (IE 5+ compatible, zero JS)."""
+    safe_next = next_path if (next_path and next_path.startswith("/admin") and not next_path.startswith("//")) else "/admin/settings"
+    body = f"""
+  <tr>
+    <td style="padding: 20px 10px;" align="center">
+      <table width="380" cellpadding="0" cellspacing="0" border="0" class="win98-window" style="width:380px;">
+        <tr>
+          <td class="titlebar">
+            <img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;
+            RetroHub 98 Admin Login
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 14px; background: #C0C0C0; text-align: left;">
+            <p style="margin: 0 0 10px 0;">
+              Enter the <b>Admin Password</b> to access Hub Settings and AIM Admin.
+            </p>
+            <form method="POST" action="/admin/login" style="margin: 0;">
+              <input type="hidden" name="next" value="{html.escape(safe_next)}">
+              <table width="100%" cellpadding="3" cellspacing="0" border="0">
+                <tr>
+                  <td width="80"><b>Password:</b></td>
+                  <td><input type="password" name="password" size="26" class="input98" style="width: 96%;"></td>
+                </tr>
+                <tr>
+                  <td>&nbsp;</td>
+                  <td style="padding-top: 8px;">
+                    <input type="submit" value="Log In" class="btn98" style="font-weight:bold; padding: 3px 16px;">&nbsp;
+                    <a href="/" class="btn98">Cancel</a>
+                  </td>
+                </tr>
+              </table>
+            </form>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "Admin Login",
+        "settings",
+        body,
+        "Admin Login Required",
+        "Password Protected",
         host_display,
         has_banner=has_banner,
         msg=msg,

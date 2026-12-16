@@ -120,20 +120,30 @@ class PortalDataCache:
         lows = daily.get("temperature_2m_min") or []
         codes = daily.get("weather_code") or []
         for i in range(min(3, len(dates))):
+            hi_f = round(highs[i]) if i < len(highs) else None
+            lo_f = round(lows[i]) if i < len(lows) else None
+            hi_c = round((highs[i] - 32.0) * 5.0 / 9.0) if i < len(highs) else None
+            lo_c = round((lows[i] - 32.0) * 5.0 / 9.0) if i < len(lows) else None
             days.append({
                 "date": dates[i][5:],  # MM-DD
-                "hi": round(highs[i]) if i < len(highs) else "-",
-                "lo": round(lows[i]) if i < len(lows) else "-",
+                "hi": hi_f if hi_f is not None else "-",
+                "lo": lo_f if lo_f is not None else "-",
+                "hi_f": hi_f if hi_f is not None else "-",
+                "lo_f": lo_f if lo_f is not None else "-",
+                "hi_c": hi_c if hi_c is not None else "-",
+                "lo_c": lo_c if lo_c is not None else "-",
                 "desc": WMO_CODES.get(int(codes[i]), "") if i < len(codes) else "",
             })
 
+        wind_mph = round(cur.get("wind_speed_10m", 0))
         return {
             "ok": True,
             "location": label or loc_query,
             "temp_f": round(temp_f) if temp_f is not None else "?",
             "temp_c": round(temp_c) if temp_c is not None else "?",
             "humidity": cur.get("relative_humidity_2m", "?"),
-            "wind_mph": round(cur.get("wind_speed_10m", 0)),
+            "wind_mph": wind_mph,
+            "wind_kmh": round(wind_mph * 1.60934),
             "condition": WMO_CODES.get(code, "Fair"),
             "days": days,
             "updated": time.strftime("%H:%M"),
