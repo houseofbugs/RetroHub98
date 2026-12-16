@@ -1,0 +1,23 @@
+# Never commit personal files dropped into UPLOAD/
+UPLOAD/*
+!UPLOAD/.gitkeep
+
+# Local runtime state & databases
+data/
+
+# Downloaded large third-party binaries (re-fetched via installer/fetch_vendor.ps1)
+vendor/
+
+# Build & installer outputs
+build/
+dist/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store
