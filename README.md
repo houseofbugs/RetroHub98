@@ -5,7 +5,7 @@
 <h1 align="center">RetroHub 98</h1>
 
 <p align="center">
-  <strong>All-in-One LAN Hub for Windows 98 &amp; Vintage PCs</strong><br>
+  <strong>All-in-One IE 5+ Start Page &amp; LAN Hub for Windows 98 &amp; Windows XP Retro PCs</strong><br>
   Built &amp; distributed by <a href="https://dfsys.it"><strong>Digital Forge Systems</strong></a> (<code>dfsys.it</code>)
 </p>
 
@@ -13,17 +13,32 @@
 
 ## What's Inside
 
-**RetroHub 98** packages everything a retro Windows 98 / 95 / NT4 / 2000 machine needs on your local network into a single Windows application (`RetroHub98.exe`) and offline installer (`RetroHub98-Setup-1.0.0.exe`):
+**RetroHub 98** is designed to be set as the **Home Page** on your Windows 98 and Windows XP retro PCs (IE 5.0, 5.5, 6.0, 8.0, RetroZilla, MyPal, or modern browsers). Everything ships inside one offline Windows installer (`RetroHub98-Setup-1.0.0.exe`):
 
-1. **Retro File Drop (`UPLOAD/`)** — Windows 98 Explorer–themed web file server (`:1337`) built with HTML 4.01 Transitional, table layout, basic CSS1, **zero JavaScript**, and crisp **16×16 GIF89a** icons so it works cleanly in **IE 4.0, 5.0, 5.5, and 6.0** (even on 640×480 / 800×600 CRTs). Supports subfolder browsing, sorting, resumable `Range` downloads, and streaming uploads (auto-stripping old IE's full local Windows paths and deduplicating filenames).
-2. **Modern Web Proxy (Browservice)** — Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (`v0.9.12.2`, MIT) on port `:8080` so vintage browsers can load modern HTTPS websites via server-side Chromium rendering, with a one-click launcher, Quick Go URL bar, and start/stop/quality/zoom controls right inside RetroHub 98.
-3. **AIM & ICQ Server (Open OSCAR) + Admin Web UI** — Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (`v0.25.0`, MIT) on ports `:5190` (OSCAR), `:9898` (TOC), and `:4000` (Legacy ICQ UDP), paired with a full Win98-themed **AIM Admin Web UI** (`/admin/aim`):
-   - Create, reset passwords, suspend/unsuspend, grant Admin flag, and delete AIM/ICQ accounts
-   - Monitor online sessions and kick/disconnect users
-   - Create and delete public AIM chat rooms
-   - Send Instant Messages and classic AIM broadcast popups
-   - Configure advertised LAN IP, ports, Open Login (`DISABLE_AUTH`), and view live server logs
-4. **Windows System Tray & Installer** — Runs quietly in the Windows system tray with quick links to the Hub Dashboard, AIM Admin, Settings, and `UPLOAD` folder; uses a Windows Job Object so stopping RetroHub 98 cleanly terminates all child processes.
+1. **Classic 2-Column 90s Start Page (`/` — Plain HTTP, Port 80 Default)**
+   - **Smart Port Auto-Increment:** Defaults to plain HTTP port **`80`** (`http://<host-ip>/`) with zero HTTPS so IE 5+ connects cleanly. If port `80` is already in use, RetroHub 98 automatically steps up to `81`, `82`, etc. (and lets you configure the preferred port right in the installer wizard!).
+   - **Web Search & Direct URL Bar:** Search via Fast Reader Mode (IE 5), Google via Browservice, or FrogFind.
+   - **Customizable Retro Web Directory & Bookmarks:** Pre-seeded with FrogFind, 68k.news, VOGONS Drivers, WinWorldPC, Internet Archive, Legacy Update (XP), Windows Update Restored (Win98), OldVersion, and Digital Forge Systems — add or delete bookmarks anytime in Settings.
+   - **Server-Fetched Weather & RSS Headlines:** Fetches live local weather (Open-Meteo) and news headlines (NPR, Hacker News, Ars Technica) over modern HTTPS server-side, cached and rendered as pure IE 5 HTML.
+2. **Retro File Drop (`/files/` — Automatic `UPLOAD/` Folder Sync)**
+   - Windows 98 Explorer UI (HTML 4.01 Transitional, table layout, zero JS, crisp 16×16 GIF89a icons).
+   - Subfolder browsing, sorting, resumable `Range` downloads, and streaming uploads (automatically strips old IE's full local Windows paths and deduplicates filenames).
+3. **Browservice Modern Web Proxy (`:8080`) + Built-In Ad & Tracker Blocker (`:8086`)**
+   - Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (`v0.9.12.2`, MIT) with **Back / Forward / Refresh / Home toolbar buttons enabled by default** (`--show-soft-navigation-buttons=yes`) and Home pointing back to RetroHub 98!
+   - **Built-In 90,000+ Domain Ad & Tracker Blocker Proxy** (Peter Lowe + StevenBlack hosts bundled offline) automatically filters ads & trackers for Browservice over both HTTP & HTTPS with zero SSL errors, speeding up page rendering on vintage PCs! Includes a live blocked counter, one-click list update, custom Allowlist/Blocklist, and an optional toggle to **expose the Ad-Block Proxy on LAN** for Windows XP browsers too.
+4. **Built-In HTTPS Reader Mode (`/reader` — Self-Hosted FrogFind)**
+   - Fetches modern `https://` articles/wikis/docs server-side, strips scripts/ads/bloat, converts PNG/WebP images to IE 5–safe JPEG, and renders blazing-fast pure HTML.
+5. **RetroClip (`/clip` — Shared LAN Clipboard / Pastebin)**
+   - Paste URLs, Windows 98/XP product keys, commands, or notes on a modern PC and copy them immediately on your vintage PC.
+6. **Retro Toolbox & Local NTP Server (`/toolbox`, `UDP 123`)**
+   - **1-Click Setup Downloads** dynamically generated with your server's exact LAN IP & port:
+     - `Set-RetroHub-Homepage.reg` (`REGEDIT4` — works on both Win98 & WinXP!)
+     - `Sync-Clock-WinXP.bat` (syncs Windows XP clocks to RetroHub 98's LAN NTP server)
+     - `Set-AdBlock-Proxy-WinXP.reg` (optional LAN adblock proxy setup for WinXP)
+   - Client IP / User-Agent diagnostics, exact server clock, and 1 MB / 5 MB / 25 MB **LAN NIC Speed Tests**.
+7. **AIM & ICQ Server (Open OSCAR) + Full Admin Web UI (`/admin/aim`)**
+   - Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (`v0.25.0`, MIT) on ports `:5190` (OSCAR), `:9898` (TOC), and `:4000` (Legacy ICQ UDP).
+   - Full Win98-themed Admin Web UI: create/delete accounts, reset passwords, suspend/admin flags, live sessions + kick, public chat rooms, send IMs, broadcast classic AIM popups, and view live logs.
 
 ---
 
@@ -31,12 +46,13 @@
 
 | Service | Default Port | Notes |
 | :--- | :--- | :--- |
-| **RetroHub 98 Web Hub & File Drop** | `TCP 1337` | `http://<host-ip>:1337/` (Hub, `/files/`, `/admin/aim`, `/admin/settings`) |
-| **Browservice Modern Web Proxy** | `TCP 8080` | `http://<host-ip>:8080/` |
-| **AIM / ICQ OSCAR Server** | `TCP 5190` | Point classic AIM 2–5 / ICQ clients to `<host-ip>:5190` |
-| **AIM TOC Server** | `TCP 9898` | Optional TOC clients |
+| **RetroHub 98 Start Page & Hub** | `TCP 80` (auto-increments `81, 82...` if busy) | Configurable in Installer & Settings |
+| **Browservice Modern Web Proxy** | `TCP 8080` | Back/Fwd/Refresh/Home buttons ON |
+| **Built-In AdBlock Proxy** | `TCP 8086` | Localhost by default; optional LAN toggle for WinXP |
+| **AIM / ICQ OSCAR Server** | `TCP 5190` / `TOC 9898` | Point classic AIM 2–5 / ICQ clients here |
 | **Legacy ICQ (v2–v5)** | `UDP 4000` | Optional vintage ICQ clients |
-| **Open OSCAR Management API** | `TCP 8085` | Localhost-only (`127.0.0.1:8085`), proxied via `/admin/aim` |
+| **Local NTP Time Server** | `UDP 123` | For retro PCs with dead CMOS batteries |
+| **Open OSCAR Management API** | `TCP 8085` | Localhost-only (`127.0.0.1:8085`) |
 
 ---
 
@@ -62,7 +78,7 @@ py -3 retrohub98.py --headless
 
 ## Security Notice
 
-**RetroHub 98 is designed strictly for trusted home and lab LANs.** Vintage operating systems cannot negotiate modern TLS, so HTTP, Browservice, and OSCAR run unencrypted on your local network. Optionally set an **Admin Password** under **Settings** to protect `/admin/*` via HTTP Basic Auth. Do **not** expose these ports to the public internet.
+**RetroHub 98 is intended strictly for trusted home and lab LANs.** Plain HTTP, Browservice, and OSCAR run unencrypted so vintage Windows 98 / XP clients can connect without modern TLS errors. Optionally set an **Admin Password** under **Settings** to protect `/admin/*` with HTTP Basic Auth. Do **not** expose these ports to the public internet.
 
 ---
 
@@ -71,3 +87,4 @@ py -3 retrohub98.py --headless
 - **RetroHub 98** — Copyright © 2026 **Digital Forge Systems** ([dfsys.it](https://dfsys.it)), released under the [MIT License](LICENSE).
 - Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (MIT License) by Topi Talvitie.
 - Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (MIT License) by mk6i and contributors.
+- Bundled offline adblock domains compiled from **Peter Lowe's Ad and tracking server list** and **StevenBlack's Unified Hosts** (MIT License).

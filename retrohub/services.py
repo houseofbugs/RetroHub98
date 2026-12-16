@@ -8,6 +8,10 @@ import sys
 import threading
 import time
 
+from .adblock import AdBlockProxyService
+from .config import format_hub_url, get_primary_lan_ip
+from .ntp import LocalNTPService
+
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
@@ -209,18 +213,25 @@ class ManagedService:
 
 
 class BrowserviceService(ManagedService):
-    def __init__(self, config_store):
+    def __init__(self, config_store, adblock_service=None):
         super().__init__("Browservice")
         self.cfg = config_store
+        self.adblock = adblock_service
 
     def start(self):
-        data = self.cfg.get_all()["browservice"]
+        all_cfg = self.cfg.get_all()
+        data = all_cfg["browservice"]
+        acfg = all_cfg.get("adblock", {})
         exe = self.cfg.get_browservice_exe()
         port = int(data.get("port", 8080))
-        start_page = (data.get("start_page") or "http://frogfind.com/").strip()
+        start_page = (data.get("start_page") or "").strip()
+        if not start_page:
+            start_page = format_hub_url(get_primary_lan_ip(), self.cfg.active_hub_port)
         quality = str(data.get("default_quality") or "PNG").strip()
         zoom = str(data.get("initial_zoom") or "1").strip()
         show_bar = "yes" if data.get("show_control_bar", True) else "no"
+        soft_nav = "yes" if data.get("show_soft_navigation_buttons", True) else "no"
+        nav_fwd = "yes" if data.get("navigation_forwarding", False) else "no"
         win_limit = int(data.get("window_limit", 16))
         profile_dir = self.cfg.get_browservice_data_dir()
         os.makedirs(profile_dir, exist_ok=True)
@@ -232,10 +243,18 @@ class BrowserviceService(ManagedService):
             f"--vice-opt-default-quality={quality}",
             f"--initial-zoom={zoom}",
             f"--show-control-bar={show_bar}",
+            f"--show-soft-navigation-buttons={soft_nav}",
+            f"--vice-opt-navigation-forwarding={nav_fwd}",
             f"--window-limit={win_limit}",
             f"--data-dir={profile_dir}",
             "--block-file-scheme=yes",
         ]
+
+        # Route Browservice Chromium traffic through RetroHub 98's built-in AdBlock proxy
+        if acfg.get("enabled", True) and self.adblock is not None and self.adblock.get_status()["running"]:
+            ab_port = int(acfg.get("port", 8086))
+            cmd.append(f"--chromium-args=proxy-server=http://127.0.0.1:{ab_port}")
+
         return self._launch(cmd, cwd=os.path.dirname(exe))
 
     def restart(self):
@@ -312,15 +331,22 @@ class OscarService(ManagedService):
 
 
 class ServiceManager:
-    """Coordinates Browservice and Open OSCAR Server lifecycles."""
+    """Coordinates AdBlock Proxy, NTP Server, Browservice, and Open OSCAR Server lifecycles."""
 
     def __init__(self, config_store):
         self.cfg = config_store
-        self.browservice = BrowserviceService(config_store)
+        self.adblock = AdBlockProxyService(config_store)
+        self.ntp = LocalNTPService(config_store)
+        self.browservice = BrowserviceService(config_store, adblock_service=self.adblock)
         self.oscar = OscarService(config_store)
 
     def start_enabled(self):
         cfg = self.cfg.get_all()
+        # Start AdBlock proxy BEFORE Browservice so Chromium connects cleanly
+        if cfg.get("adblock", {}).get("enabled", True):
+            self.adblock.start()
+        if cfg.get("ntp", {}).get("enabled", True):
+            self.ntp.start()
         if cfg["oscar"].get("enabled") and cfg["oscar"].get("auto_start"):
             self.oscar.start()
         if cfg["browservice"].get("enabled") and cfg["browservice"].get("auto_start"):
@@ -329,3 +355,5 @@ class ServiceManager:
     def stop_all(self):
         self.browservice.stop()
         self.oscar.stop()
+        self.adblock.stop()
+        self.ntp.stop()

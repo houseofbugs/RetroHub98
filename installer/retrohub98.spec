@@ -11,6 +11,7 @@ a = Analysis(
         (os.path.join(ROOT, "assets", "retrohub98-banner.gif"), "assets"),
         (os.path.join(ROOT, "assets", "retrohub98-icon.png"), "assets"),
         (os.path.join(ROOT, "assets", "retrohub98.ico"), "assets"),
+        (os.path.join(ROOT, "assets", "blocklist.txt"), "assets"),
     ],
     hiddenimports=[
         "pystray._win32",

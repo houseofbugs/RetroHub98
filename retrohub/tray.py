@@ -9,7 +9,7 @@ from PIL import Image
 import pystray
 
 from . import APP_NAME, __version__
-from .config import get_primary_lan_ip
+from .config import format_hub_url, get_primary_lan_ip
 
 
 def _load_tray_image(assets_dir):
@@ -20,17 +20,17 @@ def _load_tray_image(assets_dir):
                 return Image.open(p).convert("RGBA")
             except Exception:
                 pass
-    # Fallback classic teal/silver 64x64 square
-    img = Image.new("RGBA", (64, 64), (0, 128, 128, 255))
-    return img
+    return Image.new("RGBA", (64, 64), (0, 128, 128, 255))
 
 
 def run_tray(config_store, service_manager, hub_port, on_quit):
     """Run blocking Windows System Tray icon until user selects Quit."""
     lan_ip = get_primary_lan_ip()
-    hub_url = f"http://127.0.0.1:{hub_port}/"
-    aim_url = f"http://127.0.0.1:{hub_port}/admin/aim"
-    settings_url = f"http://127.0.0.1:{hub_port}/admin/settings"
+    hub_local = format_hub_url("127.0.0.1", hub_port)
+    hub_lan = format_hub_url(lan_ip, hub_port)
+    aim_url = hub_local.rstrip("/") + "/admin/aim"
+    settings_url = hub_local.rstrip("/") + "/admin/settings"
+    clip_url = hub_local.rstrip("/") + "/clip"
 
     def open_url(url):
         def _cb(icon, item):
@@ -65,14 +65,20 @@ def run_tray(config_store, service_manager, hub_port, on_quit):
         port = config_store.get_all()["oscar"].get("oscar_port", 5190)
         return f"AIM OSCAR (:{port}) - {'Running' if st['running'] else 'Stopped'}"
 
+    def adblock_label(item):
+        st = service_manager.adblock.get_status()
+        return f"AdBlock Proxy - {'ON' if (st['running'] and st['enabled']) else 'OFF'} ({st['blocked_count']:,} blocked)"
+
     menu = pystray.Menu(
-        pystray.MenuItem(f"{APP_NAME} v{__version__} (LAN: {lan_ip}:{hub_port})", None, enabled=False),
+        pystray.MenuItem(f"{APP_NAME} v{__version__} ({hub_lan})", None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Open RetroHub 98 Dashboard", open_url(hub_url), default=True),
+        pystray.MenuItem("Open RetroHub 98 Start Page", open_url(hub_local), default=True),
+        pystray.MenuItem("Open RetroClip (Clipboard)", open_url(clip_url)),
         pystray.MenuItem("Open AIM Admin Console", open_url(aim_url)),
         pystray.MenuItem("Open Hub Settings", open_url(settings_url)),
         pystray.MenuItem("Open UPLOAD Folder", open_upload_folder),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem(adblock_label, None, enabled=False),
         pystray.MenuItem(
             bv_label,
             pystray.Menu(
@@ -97,7 +103,7 @@ def run_tray(config_store, service_manager, hub_port, on_quit):
     icon = pystray.Icon(
         "RetroHub98",
         image,
-        f"{APP_NAME} — http://{lan_ip}:{hub_port}/",
+        f"{APP_NAME} — {hub_lan}",
         menu,
     )
     icon.run()

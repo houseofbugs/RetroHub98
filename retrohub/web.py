@@ -1,17 +1,18 @@
-"""RetroHub 98 HTTP Server: Hub Dashboard, File Explorer, Browservice Launcher, and AIM Admin UI."""
+"""RetroHub 98 HTTP Server: Start Page, File Drop, HTTPS Reader, RetroClip, Toolbox, AIM Admin & Settings."""
 
 import base64
 import html
 import http.server
 import os
 import re
+import socket
 import socketserver
 import sys
 import time
 import urllib.parse
 
 from . import APP_NAME, __version__
-from .config import get_primary_lan_ip
+from .config import format_hub_url, get_primary_lan_ip
 from .files import (
     CHUNK_SIZE,
     HIDDEN_FILES,
@@ -23,23 +24,41 @@ from .files import (
 )
 from .icons import ICONS
 from .oscar_api import OscarAdminClient, OscarAPIError
+from .portal import PortalDataCache, RetroClipStore
+from .reader import fetch_reader_image, fetch_reader_page, search_web_ddg
 from .templates import (
     render_aim_admin_page,
+    render_clip_page,
     render_directory_page,
     render_hub_home,
+    render_reader_page,
+    render_search_results_page,
     render_settings_page,
+    render_toolbox_page,
 )
 
 
 class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # On Windows, SO_REUSEADDR lets a socket bind over an already-LISTENING port (like IIS/HTTP.sys on :80)
+    # without raising OSError! Disable allow_reuse_address on Windows and use SO_EXCLUSIVEADDRUSE instead.
+    allow_reuse_address = (sys.platform != "win32")
 
     def __init__(self, server_address, handler_class, config_store, service_manager):
         self.cfg = config_store
         self.services = service_manager
         self.oscar_api = OscarAdminClient(config_store)
+        self.portal_cache = PortalDataCache(config_store)
+        self.clips = RetroClipStore(config_store)
         super().__init__(server_address, handler_class)
+
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
 
 class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -65,7 +84,9 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         host = self.headers.get("Host")
         if host:
             return host
-        return f"{get_primary_lan_ip()}:{self.server.server_port}"
+        port = self.server.server_port
+        ip = get_primary_lan_ip()
+        return ip if port == 80 else f"{ip}:{port}"
 
     def _send_bytes(self, status_code, content_type, body_bytes, extra_headers=None, send_body=True):
         self.send_response(status_code)
@@ -100,7 +121,6 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_bytes(status_code, "text/html; charset=utf-8", body)
 
     def _check_admin_auth(self):
-        """Enforce HTTP Basic Auth on /admin/* only when admin_password is set."""
         admin_pw = (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip()
         if not admin_pw:
             return True
@@ -126,7 +146,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > 1024 * 1024:
+        if length <= 0 or length > 2 * 1024 * 1024:
             return {}
         raw = self.rfile.read(length).decode("utf-8", errors="replace")
         parsed = urllib.parse.parse_qs(raw, keep_blank_values=True)
@@ -170,6 +190,16 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         files.sort(key=lambda x: x["mtime"], reverse=True)
         return files[:6], {"folders": folders, "files": len(files), "total_size": total_size}
 
+    def _browservice_goto_url(self, target_url):
+        target_url = (target_url or "").strip()
+        if not target_url or target_url in ("http://", "https://"):
+            target_url = "https://www.google.com/"
+        elif "://" not in target_url:
+            target_url = "https://" + target_url
+        bv_port = int(self.server.cfg.get_all()["browservice"].get("port", 8080))
+        host_only = self._host_display().split(":")[0]
+        return f"http://{host_only}:{bv_port}/goto/{target_url}"
+
     # -----------------------------------------------------------------------
     # GET / HEAD
     # -----------------------------------------------------------------------
@@ -186,7 +216,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         msg = query.get("msg", [None])[0]
         err = query.get("err", [None])[0]
 
-        # Static assets & pixel icons
+        # Static assets & icons
         if raw_path == "/assets/retrohub98-banner.gif":
             p = self._banner_path()
             if os.path.isfile(p):
@@ -215,16 +245,174 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_bytes(200, "image/gif", ICONS["computer.gif"], {"Cache-Control": "public, max-age=86400"}, send_body=send_body)
             return
 
-        # Quick redirect into Browservice for any URL entered on Hub Home
+        # Quick URL & Search Routers
         if raw_path == "/go-web":
+            self._send_redirect(self._browservice_goto_url(query.get("url", [""])[0]))
+            return
+
+        if raw_path == "/go-url":
             target_url = (query.get("url", [""])[0] or "").strip()
-            if not target_url or target_url in ("http://", "https://"):
-                target_url = self.server.cfg.get_all()["browservice"].get("start_page") or "http://frogfind.com/"
-            elif "://" not in target_url:
-                target_url = "https://" + target_url
-            bv_port = int(self.server.cfg.get_all()["browservice"].get("port", 8080))
+            via = (query.get("via", ["Reader"])[0] or "Reader").lower()
+            if "browservice" in via:
+                self._send_redirect(self._browservice_goto_url(target_url))
+            else:
+                self._send_redirect("/reader?url=" + urllib.parse.quote(target_url, safe=""))
+            return
+
+        if raw_path == "/search":
+            q = (query.get("q", [""])[0] or "").strip()
+            mode = (query.get("mode", ["reader"])[0] or "reader").lower()
+            if not q:
+                self._send_redirect("/")
+                return
+            if mode == "browservice":
+                gurl = "https://www.google.com/search?q=" + urllib.parse.quote_plus(q)
+                self._send_redirect(self._browservice_goto_url(gurl))
+                return
+            if mode == "frogfind":
+                self._send_redirect("http://frogfind.com/?q=" + urllib.parse.quote_plus(q))
+                return
+            res = search_web_ddg(q)
+            page = render_search_results_page(q, res, self._host_display(), self._has_banner())
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        # Built-in HTTPS Reader & Image Converter
+        if raw_path == "/reader":
+            target_url = (query.get("url", [""])[0] or "").strip()
+            show_images = query.get("images", ["1"])[0] != "0"
+            res = fetch_reader_page(target_url, show_images=show_images) if target_url else None
+            page = render_reader_page(target_url, show_images, res, self._host_display(), self._has_banner())
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        if raw_path == "/reader-img":
+            img_url = (query.get("url", [""])[0] or "").strip()
+            ctype, data = fetch_reader_image(img_url)
+            if ctype and data:
+                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=3600"}, send_body=send_body)
+            else:
+                self._send_bytes(200, "image/gif", ICONS["file.gif"], send_body=send_body)
+            return
+
+        # RetroClip Shared Clipboard
+        if raw_path == "/clip":
+            page = render_clip_page(
+                self.server.clips.list_clips(),
+                self._host_display(),
+                self._has_banner(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        if raw_path.startswith("/clip/raw/"):
+            cid = raw_path[len("/clip/raw/"):].strip("/")
+            clip = self.server.clips.get_clip(cid)
+            if not clip:
+                self._send_error_page(404, "Not Found", "Clip not found.")
+                return
+            self._send_bytes(200, "text/plain; charset=utf-8", clip["content"].encode("utf-8"), send_body=send_body)
+            return
+
+        # Retro Toolbox & 1-Click Win98/XP Setup Downloads
+        if raw_path == "/toolbox":
+            page = render_toolbox_page(
+                cfg_data=self.server.cfg.get_all(),
+                lan_ip=get_primary_lan_ip(),
+                active_port=self.server.server_port,
+                host_display=self._host_display(),
+                client_ip=self.client_address[0],
+                user_agent=self.headers.get("User-Agent", "Unknown"),
+                ntp_status=self.server.services.ntp.get_status(),
+                adblock_status=self.server.services.adblock.get_status(),
+                has_banner=self._has_banner(),
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        if raw_path == "/toolbox/set-homepage.reg":
             host_only = self._host_display().split(":")[0]
-            self._send_redirect(f"http://{host_only}:{bv_port}/goto/{target_url}")
+            hub_url = format_hub_url(host_only, self.server.server_port)
+            reg_text = (
+                "REGEDIT4\r\n\r\n"
+                "[HKEY_CURRENT_USER\\Software\\Microsoft\\Internet Explorer\\Main]\r\n"
+                f'"Start Page"="{hub_url}"\r\n'
+            ).encode("ascii")
+            self._send_bytes(
+                200,
+                "application/octet-stream",
+                reg_text,
+                {"Content-Disposition": 'attachment; filename="Set-RetroHub-Homepage.reg"'},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/toolbox/sync-clock-xp.bat":
+            host_only = self._host_display().split(":")[0]
+            bat_text = (
+                "@echo off\r\n"
+                f"echo Syncing Windows clock with RetroHub 98 NTP server ({host_only})...\r\n"
+                "net start w32time >nul 2>&1\r\n"
+                f'w32tm /config /manualpeerlist:"{host_only}" /syncfromflags:manual /reliable:yes /update\r\n'
+                "w32tm /resync /nowait\r\n"
+                "echo Done! Current time:\r\n"
+                "date /t\r\n"
+                "time /t\r\n"
+                "pause\r\n"
+            ).encode("ascii")
+            self._send_bytes(
+                200,
+                "application/octet-stream",
+                bat_text,
+                {"Content-Disposition": 'attachment; filename="Sync-Clock-WinXP.bat"'},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/toolbox/set-proxy-xp.reg":
+            host_only = self._host_display().split(":")[0]
+            ab_port = int(self.server.cfg.get_all().get("adblock", {}).get("port", 8086))
+            reg_text = (
+                "REGEDIT4\r\n\r\n"
+                "[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings]\r\n"
+                '"ProxyEnable"=dword:00000001\r\n'
+                f'"ProxyServer"="{host_only}:{ab_port}"\r\n'
+                f'"ProxyOverride"="<local>;{host_only};127.0.0.1"\r\n'
+            ).encode("ascii")
+            self._send_bytes(
+                200,
+                "application/octet-stream",
+                reg_text,
+                {"Content-Disposition": 'attachment; filename="Set-AdBlock-Proxy-WinXP.reg"'},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/speedtest":
+            try:
+                mb = max(1, min(50, int(query.get("mb", ["5"])[0])))
+            except ValueError:
+                mb = 5
+            total_bytes = mb * 1024 * 1024
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="retrohub-speedtest-{mb}MB.bin"')
+            self.send_header("Content-Length", str(total_bytes))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body:
+                block = b"RETROHUB98SPEED!" * 4096  # 64 KB
+                rem = total_bytes
+                try:
+                    while rem > 0:
+                        chunk = block if rem >= len(block) else block[:rem]
+                        self.wfile.write(chunk)
+                        rem -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
             return
 
         # File downloads
@@ -232,11 +420,13 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._serve_file_download(raw_path[len("/download/"):], send_body=send_body)
             return
 
-        # Hub Home Dashboard
+        # Classic 2-Column 90s Start Page (/)
         if raw_path == "/":
             cfg_data = self.server.cfg.get_all()
             bv_status = self.server.services.browservice.get_status()
             oscar_status = self.server.services.oscar.get_status()
+            adblock_status = self.server.services.adblock.get_status()
+            ntp_status = self.server.services.ntp.get_status()
             oscar_summary = {"user_count": 0, "session_count": 0, "room_count": 0}
             if oscar_status["running"]:
                 try:
@@ -246,15 +436,26 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 except OscarAPIError:
                     pass
             recent_files, file_stats = self._collect_upload_overview()
+            weather = self.server.portal_cache.get_weather()
+            news_items = self.server.portal_cache.get_news()
+            clips = self.server.clips.list_clips()
+            latest_clip = clips[0] if clips else None
+
             page = render_hub_home(
                 cfg_data=cfg_data,
                 lan_ip=get_primary_lan_ip(),
+                active_port=self.server.server_port,
                 host_display=self._host_display(),
                 bv_status=bv_status,
                 oscar_status=oscar_status,
+                adblock_status=adblock_status,
+                ntp_status=ntp_status,
                 oscar_summary=oscar_summary,
                 recent_files=recent_files,
                 file_stats=file_stats,
+                weather=weather,
+                news_items=news_items,
+                latest_clip=latest_clip,
                 has_banner=self._has_banner(),
                 msg=msg,
                 err=err,
@@ -268,7 +469,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
-        # File Explorer (/files or /files/...)
+        # File Explorer (/files/...)
         if raw_path == "/files" or raw_path.startswith("/files/"):
             rel_part = raw_path[len("/files"):].lstrip("/")
             upload_root = self.server.cfg.get_upload_dir()
@@ -304,7 +505,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             return
 
-        # Admin Routes
+        # Admin Routes (/admin/aim, /admin/settings)
         if raw_path.startswith("/admin"):
             if not self._check_admin_auth():
                 return
@@ -355,9 +556,12 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     cfg_data=cfg_data,
                     upload_dir_effective=self.server.cfg.get_upload_dir(),
                     data_dir=self.server.cfg.data_dir,
+                    active_port=self.server.server_port,
                     host_display=self._host_display(),
                     bv_status=self.server.services.browservice.get_status(),
                     oscar_status=self.server.services.oscar.get_status(),
+                    adblock_status=self.server.services.adblock.get_status(),
+                    ntp_status=self.server.services.ntp.get_status(),
                     bv_logs=self.server.services.browservice.get_logs(80),
                     has_banner=self._has_banner(),
                     msg=msg,
@@ -390,9 +594,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         filename = os.path.basename(abs_path)
         safe_ascii_name = ascii_safe_header_filename(filename)
 
-        start = 0
-        end = file_size - 1
-        status_code = 200
+        start, end, status_code = 0, file_size - 1, 200
         range_header = self.headers.get("Range")
         if range_header and file_size > 0:
             m = re.match(r"bytes=(\d*)-(\d*)", range_header.strip())
@@ -405,12 +607,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     start = int(r_start) if r_start else 0
                     end = int(r_end) if r_end else (file_size - 1)
                 if start >= file_size or start > end:
-                    self._send_bytes(
-                        416,
-                        "text/plain",
-                        b"Requested Range Not Satisfiable",
-                        {"Content-Range": f"bytes */{file_size}"},
-                    )
+                    self._send_bytes(416, "text/plain", b"Requested Range Not Satisfiable", {"Content-Range": f"bytes */{file_size}"})
                     return
                 end = min(end, file_size - 1)
                 status_code = 206
@@ -451,7 +648,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         raw_path = urllib.parse.unquote(parsed.path)
 
-        # File Upload (/upload/...)
+        # File Upload
         if raw_path == "/upload" or raw_path.startswith("/upload/"):
             rel_part = raw_path[len("/upload"):].lstrip("/")
             upload_root = self.server.cfg.get_upload_dir()
@@ -484,7 +681,23 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._redirect_with_flash(back_url, msg="Uploaded: " + ", ".join(saved))
             return
 
-        # All Admin POST actions
+        # RetroClip Add / Delete (accessible from any LAN retro PC)
+        if raw_path == "/clip/add":
+            form = self._read_form_post()
+            clip = self.server.clips.add_clip(form.get("title", ""), form.get("content", ""), self.client_address[0])
+            if not clip:
+                self._redirect_with_flash("/clip", err="Enter some text to save.")
+            else:
+                self._redirect_with_flash("/clip", msg=f"Saved clip '{clip['title']}'.")
+            return
+
+        if raw_path == "/clip/delete":
+            form = self._read_form_post()
+            self.server.clips.delete_clip(form.get("id", ""))
+            self._redirect_with_flash("/clip", msg="Deleted clip.")
+            return
+
+        # Admin POST actions
         if raw_path.startswith("/admin/"):
             if not self._check_admin_auth():
                 return
@@ -499,7 +712,6 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         back_settings = "/admin/settings"
         back_aim = "/admin/aim"
 
-        # Service start/stop/restart
         m = re.match(r"^/admin/service/(browservice|oscar)/(start|stop|restart)$", raw_path)
         if m:
             svc_name, action = m.group(1), m.group(2)
@@ -511,8 +723,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # --- AIM Admin Actions ---
         if raw_path == "/admin/aim/create-user":
-            sn = (form.get("screen_name") or "").strip()
-            pw = form.get("password") or ""
+            sn, pw = (form.get("screen_name") or "").strip(), (form.get("password") or "")
             if not sn or not pw:
                 self._redirect_with_flash(back_aim, err="Screen name and password are required.")
                 return
@@ -533,8 +744,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if raw_path == "/admin/aim/password":
-            sn = (form.get("screen_name") or "").strip()
-            pw = form.get("password") or ""
+            sn, pw = (form.get("screen_name") or "").strip(), (form.get("password") or "")
             if not sn or not pw:
                 self._redirect_with_flash(back_aim, err="Enter a new password first.")
                 return
@@ -546,8 +756,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if raw_path == "/admin/aim/flags":
-            sn = (form.get("screen_name") or "").strip()
-            action = (form.get("action") or "").strip()
+            sn, action = (form.get("screen_name") or "").strip(), (form.get("action") or "").strip()
             try:
                 if action == "suspend":
                     self.server.oscar_api.update_account(sn, suspended_status="suspended")
@@ -619,17 +828,11 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._redirect_with_flash(back_aim, err="Popup message is required.")
                 return
             if not broadcast and not recipient:
-                self._redirect_with_flash(back_aim, err="Check Broadcast or enter a recipient screen name.")
+                self._redirect_with_flash(back_aim, err="Check Broadcast or enter a recipient.")
                 return
             try:
-                self.server.oscar_api.send_popup(
-                    message=message,
-                    recipients=[recipient] if not broadcast else None,
-                    broadcast=broadcast,
-                    url=url,
-                )
-                target_lbl = "all online users" if broadcast else recipient
-                self._redirect_with_flash(back_aim, msg=f"Sent AIM popup to {target_lbl}.")
+                self.server.oscar_api.send_popup(message=message, recipients=[recipient] if not broadcast else None, broadcast=broadcast, url=url)
+                self._redirect_with_flash(back_aim, msg="Sent AIM popup.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
             return
@@ -653,23 +856,21 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             self.server.cfg.update_section("oscar", updates)
             ok, text = self.server.services.oscar.restart()
-            self._redirect_with_flash(
-                back_aim,
-                msg=f"Saved Open OSCAR settings. {text}" if ok else None,
-                err=None if ok else f"Saved settings, but restart failed: {text}",
-            )
+            self._redirect_with_flash(back_aim, msg=f"Saved Open OSCAR settings. {text}" if ok else None, err=None if ok else text)
             return
 
-        # --- Hub & Browservice Settings ---
+        # --- Browservice / AdBlock / Portal / Hub Settings ---
         if raw_path == "/admin/settings/save-browservice":
             try:
                 updates = {
                     "port": int(form.get("port") or 8080),
-                    "start_page": (form.get("start_page") or "http://frogfind.com/").strip(),
+                    "start_page": (form.get("start_page") or "").strip(),
                     "default_quality": (form.get("default_quality") or "PNG").strip(),
                     "initial_zoom": (form.get("initial_zoom") or "1").strip(),
                     "window_limit": int(form.get("window_limit") or 16),
                     "show_control_bar": form.get("show_control_bar") == "1",
+                    "show_soft_navigation_buttons": form.get("show_soft_navigation_buttons") == "1",
+                    "navigation_forwarding": form.get("navigation_forwarding") == "1",
                     "auto_start": form.get("auto_start") == "1",
                 }
             except ValueError:
@@ -677,16 +878,84 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             self.server.cfg.update_section("browservice", updates)
             ok, text = self.server.services.browservice.restart()
-            self._redirect_with_flash(
-                back_settings,
-                msg=f"Saved Browservice settings. {text}" if ok else None,
-                err=None if ok else f"Saved settings, but restart failed: {text}",
-            )
+            self._redirect_with_flash(back_settings, msg=f"Saved Browservice settings. {text}" if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/settings/save-adblock":
+            try:
+                port = int(form.get("port") or 8086)
+            except ValueError:
+                self._redirect_with_flash(back_settings, err="AdBlock port must be a valid number.")
+                return
+            enabled = form.get("enabled") == "1"
+            updates = {
+                "enabled": enabled,
+                "expose_lan": form.get("expose_lan") == "1",
+                "port": port,
+                "allowlist": (form.get("allowlist") or "").strip(),
+                "blocklist": (form.get("blocklist") or "").strip(),
+            }
+            self.server.cfg.update_section("adblock", updates)
+            if enabled:
+                self.server.services.adblock.restart()
+            else:
+                self.server.services.adblock.stop()
+            if self.server.services.browservice.is_running():
+                self.server.services.browservice.restart()
+            self._redirect_with_flash(back_settings, msg="Saved AdBlock settings and refreshed proxy/Browservice.")
+            return
+
+        if raw_path == "/admin/settings/update-blocklist":
+            try:
+                count = self.server.services.adblock.engine.update_from_web()
+                self._redirect_with_flash(back_settings, msg=f"Updated AdBlock list: {count:,} domains loaded.")
+            except Exception as exc:
+                self._redirect_with_flash(back_settings, err=f"Blocklist update failed: {exc}")
+            return
+
+        if raw_path == "/admin/settings/save-portal":
+            updates = {
+                "weather_location": (form.get("weather_location") or "").strip(),
+                "show_weather": form.get("show_weather") == "1",
+                "show_news": form.get("show_news") == "1",
+            }
+            self.server.cfg.update_section("portal", updates)
+            self.server.portal_cache.get_weather(force=True)
+            self._redirect_with_flash(back_settings, msg="Saved Start Page portal settings.")
+            return
+
+        if raw_path == "/admin/settings/add-bookmark":
+            cat = (form.get("category") or "My LAN Links").strip()
+            title = (form.get("title") or "").strip()
+            url = (form.get("url") or "").strip()
+            if not title or not url:
+                self._redirect_with_flash(back_settings, err="Bookmark Title and URL are required.")
+                return
+            if "://" not in url:
+                url = "http://" + url
+            bms = list(self.server.cfg.get_all().get("portal", {}).get("bookmarks") or [])
+            bms.append({"category": cat, "title": title, "url": url})
+            self.server.cfg.update_section("portal", {"bookmarks": bms})
+            self._redirect_with_flash(back_settings, msg=f"Added bookmark '{title}'.")
+            return
+
+        if raw_path == "/admin/settings/delete-bookmark":
+            try:
+                idx = int(form.get("index", "-1"))
+            except ValueError:
+                idx = -1
+            bms = list(self.server.cfg.get_all().get("portal", {}).get("bookmarks") or [])
+            if 0 <= idx < len(bms):
+                removed = bms.pop(idx)
+                self.server.cfg.update_section("portal", {"bookmarks": bms})
+                self._redirect_with_flash(back_settings, msg=f"Removed bookmark '{removed.get('title', '')}'.")
+            else:
+                self._redirect_with_flash(back_settings, err="Bookmark not found.")
             return
 
         if raw_path == "/admin/settings/save-hub":
             try:
-                port = int(form.get("port") or 1337)
+                port = int(form.get("port") or 80)
             except ValueError:
                 self._redirect_with_flash(back_settings, err="Hub port must be a valid number.")
                 return

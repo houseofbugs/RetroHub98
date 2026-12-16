@@ -7,10 +7,12 @@ import socket
 import sys
 import threading
 
+from .portal import DEFAULT_BOOKMARKS, DEFAULT_RSS_FEEDS
+
 DEFAULT_CONFIG = {
     "hub": {
         "host": "0.0.0.0",
-        "port": 1337,
+        "port": 80,
         "upload_dir": "",
         "admin_password": "",
     },
@@ -18,11 +20,20 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "auto_start": True,
         "port": 8080,
-        "start_page": "http://frogfind.com/",
+        "start_page": "",
         "default_quality": "PNG",
         "initial_zoom": "1",
         "show_control_bar": True,
+        "show_soft_navigation_buttons": True,
+        "navigation_forwarding": False,
         "window_limit": 16,
+    },
+    "adblock": {
+        "enabled": True,
+        "port": 8086,
+        "expose_lan": False,
+        "allowlist": "",
+        "blocklist": "",
     },
     "oscar": {
         "enabled": True,
@@ -39,6 +50,17 @@ DEFAULT_CONFIG = {
         "disable_multi_login_notif": True,
         "log_level": "info",
     },
+    "ntp": {
+        "enabled": True,
+        "port": 123,
+    },
+    "portal": {
+        "weather_location": "",
+        "show_weather": True,
+        "show_news": True,
+        "bookmarks": DEFAULT_BOOKMARKS,
+        "rss_feeds": DEFAULT_RSS_FEEDS,
+    },
 }
 
 
@@ -47,14 +69,12 @@ def is_frozen():
 
 
 def get_app_dir():
-    """Return directory containing RetroHub98.exe (frozen) or project root (dev)."""
     if is_frozen():
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def get_bundle_dir():
-    """Return PyInstaller _MEIPASS dir if frozen, else app dir."""
     if is_frozen() and hasattr(sys, "_MEIPASS"):
         return sys._MEIPASS
     return get_app_dir()
@@ -73,13 +93,6 @@ def _dir_is_writable(path):
 
 
 def get_data_dir():
-    """
-    Resolve writable persistent data directory:
-    1. RETROHUB_DATA_DIR env var if set
-    2. In dev mode (not frozen): project root itself (so UPLOAD/ stays right in workspace)
-    3. In frozen mode: C:\\ProgramData\\RetroHub98 (writable by all users after install),
-       falling back to %LOCALAPPDATA%\\RetroHub98 if ProgramData isn't writable.
-    """
     env_dir = os.environ.get("RETROHUB_DATA_DIR", "").strip()
     if env_dir:
         os.makedirs(env_dir, exist_ok=True)
@@ -89,7 +102,6 @@ def get_data_dir():
     if not is_frozen():
         return app_dir
 
-    # Portable marker file next to EXE keeps data alongside EXE
     if os.path.exists(os.path.join(app_dir, "portable.txt")) and _dir_is_writable(app_dir):
         return app_dir
 
@@ -119,7 +131,6 @@ def get_vendor_dir():
 
 
 def get_lan_ips():
-    """Return non-loopback IPv4 addresses sorted with primary route first."""
     ips = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -149,6 +160,14 @@ def get_primary_lan_ip():
     return get_lan_ips()[0]
 
 
+def format_hub_url(host, port):
+    """Return clean HTTP URL omitting :80 on standard HTTP port."""
+    port = int(port)
+    if port == 80:
+        return f"http://{host}/"
+    return f"http://{host}:{port}/"
+
+
 def _deep_merge(base, override):
     result = copy.deepcopy(base)
     for k, v in (override or {}).items():
@@ -173,6 +192,7 @@ class ConfigStore:
         os.makedirs(self.state_dir, exist_ok=True)
         self.config_path = os.path.join(self.state_dir, "config.json")
         self._data = copy.deepcopy(DEFAULT_CONFIG)
+        self.active_hub_port = 80
         self.load()
 
     def load(self):
@@ -187,7 +207,6 @@ class ConfigStore:
             else:
                 self._data = copy.deepcopy(DEFAULT_CONFIG)
                 self.save()
-            # Ensure upload directory exists
             os.makedirs(self.get_upload_dir(), exist_ok=True)
             os.makedirs(self.get_oscar_data_dir(), exist_ok=True)
             os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
