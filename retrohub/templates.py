@@ -15,7 +15,7 @@ body {
     color: #000000;
     font-family: "MS Sans Serif", Tahoma, Arial, Helvetica, sans-serif;
     font-size: 11px;
-    margin: 6px;
+    margin: 4px;
 }
 table {
     font-family: "MS Sans Serif", Tahoma, Arial, Helvetica, sans-serif;
@@ -67,7 +67,50 @@ a:hover {
     background-color: #C0C0C0;
     border-top: 1px solid #FFFFFF;
     border-bottom: 1px solid #808080;
-    padding: 4px 6px;
+    padding: 3px 5px;
+}
+.nav-bar {
+    background-color: #C0C0C0;
+    border-top: 1px solid #FFFFFF;
+    border-bottom: 1px solid #808080;
+    padding: 2px 4px;
+}
+.nav-btn {
+    background-color: #C0C0C0;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #808080;
+    border-bottom: 2px solid #808080;
+    padding: 2px 5px;
+    text-align: center;
+    white-space: nowrap;
+}
+.nav-btn a {
+    color: #000000;
+    text-decoration: none;
+    font-size: 11px;
+    display: block;
+}
+.nav-btn a:hover {
+    color: #000080;
+    text-decoration: none;
+}
+.nav-btn-active {
+    background-color: #DFDFDF;
+    border-top: 2px solid #808080;
+    border-left: 2px solid #808080;
+    border-right: 2px solid #FFFFFF;
+    border-bottom: 2px solid #FFFFFF;
+    padding: 2px 5px;
+    text-align: center;
+    white-space: nowrap;
+}
+.nav-btn-active a {
+    color: #000080;
+    font-weight: bold;
+    text-decoration: none;
+    font-size: 11px;
+    display: block;
 }
 .btn98 {
     background-color: #C0C0C0;
@@ -78,7 +121,7 @@ a:hover {
     border-left: 2px solid #FFFFFF;
     border-right: 2px solid #808080;
     border-bottom: 2px solid #808080;
-    padding: 2px 7px;
+    padding: 1px 6px;
     text-decoration: none;
     cursor: pointer;
 }
@@ -125,6 +168,8 @@ a:hover {
     cursor: pointer;
 }
 .sunken {
+    width: 100%;
+    box-sizing: border-box;
     background-color: #FFFFFF;
     border-top: 2px solid #808080;
     border-left: 2px solid #808080;
@@ -161,14 +206,18 @@ a:hover {
     border-bottom: 1px solid #EEEEEE;
 }
 .group-panel {
+    width: 100%;
+    box-sizing: border-box;
     background-color: #C0C0C0;
     border-top: 2px solid #808080;
     border-left: 2px solid #808080;
     border-right: 2px solid #FFFFFF;
     border-bottom: 2px solid #FFFFFF;
-    padding: 6px 8px;
+    padding: 5px 6px;
 }
 .card-title {
+    width: 100%;
+    box-sizing: border-box;
     background-color: #000080;
     color: #FFFFFF;
     font-weight: bold;
@@ -185,12 +234,16 @@ a:hover {
     font-size: 11px;
 }
 .notice-ok {
+    width: 100%;
+    box-sizing: border-box;
     background-color: #FFFFE1;
     border: 1px solid #000000;
     padding: 5px 8px;
     color: #000000;
 }
 .notice-err {
+    width: 100%;
+    box-sizing: border-box;
     background-color: #FFE4E1;
     border: 1px solid #800000;
     padding: 5px 8px;
@@ -278,19 +331,25 @@ def render_shell(
         ("aim", "/admin/aim", "AIM Admin", "gear.gif"),
         ("settings", "/admin/settings", "Settings", "shield.gif"),
     ]
-    nav_parts = []
+    nav_cells = []
     for key, href, label, icon in tabs:
-        cls = "btn98-active" if key == active_tab else "btn98"
-        nav_parts.append(
-            f'<a class="{cls}" href="{href}">'
+        cls = "nav-btn-active" if key == active_tab else "nav-btn"
+        nav_cells.append(
+            f'<td class="{cls}" nowrap>'
+            f'<a href="{href}">'
             f'<img src="/icons/{icon}" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;{label}</a>'
+            f'</td>'
         )
-    nav_html = " ".join(nav_parts)
+    nav_html = (
+        '<table width="100%" cellpadding="0" cellspacing="2" border="0"><tr>'
+        + "".join(nav_cells)
+        + '</tr></table>'
+    )
 
     logo_cell = ""
     if has_banner:
         logo_cell = (
-            '<td width="182" valign="middle" style="padding: 2px 6px 2px 2px;">'
+            '<td width="182" valign="middle" style="padding: 1px 6px 1px 2px;">'
             '<a href="/"><img src="/assets/retrohub98-banner.gif" width="175" height="62" border="0" alt="RetroHub 98"></a>'
             '</td>'
         )
@@ -333,7 +392,7 @@ def render_shell(
 <body bgcolor="#008080" text="#000000" link="#000080" vlink="#800080">
 
 <center>
-<table width="98%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="#C0C0C0" style="max-width: 980px;">
+<table width="99%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="#C0C0C0" style="max-width: 960px;">
 <tr><td>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" class="win-inner">
 
@@ -346,24 +405,32 @@ def render_shell(
             <img src="/icons/computer.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{html.escape(page_title)} - {APP_NAME} v{__version__}
           </td>
           <td align="right" nowrap>
-            <span class="cap-btn">_</span><span class="cap-btn">&#9633;</span><span class="cap-btn">X</span>
+            <img src="/icons/win_min.gif" width="16" height="14" border="0" align="absmiddle" alt="_"><img src="/icons/win_max.gif" width="16" height="14" border="0" align="absmiddle" alt="[]">&nbsp;<img src="/icons/win_close.gif" width="16" height="14" border="0" align="absmiddle" alt="X">
           </td>
         </tr>
       </table>
     </td>
   </tr>
 
-  <!-- Compact Header + Navigation -->
+  <!-- Compact Header Banner -->
   <tr>
     <td class="toolbar" bgcolor="#C0C0C0">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           {logo_cell}
-          <td valign="middle" align="right" style="line-height: 24px;">
-            {nav_html}
+          <td valign="middle" align="right" style="padding-right: 4px; color: #333333;">
+            <b style="color:#000080;">RetroHub 98 LAN Portal</b> &mdash; Digital Forge Systems<br>
+            <span style="font-size: 10px;">Address: <b>http://{html.escape(host_display)}/</b> &nbsp;|&nbsp; Vintage IE 5+ Ready</span>
           </td>
         </tr>
       </table>
+    </td>
+  </tr>
+
+  <!-- Full-Width Win98 Navigation Toolbar -->
+  <tr>
+    <td class="nav-bar" bgcolor="#C0C0C0">
+      {nav_html}
     </td>
   </tr>
 
@@ -490,7 +557,7 @@ def render_hub_home(
     if weather is not None:
         if weather.get("ok"):
             day_cells = []
-            for d in weather.get("days", []):
+            for d_idx, d in enumerate(weather.get("days", [])):
                 if use_c:
                     hi = d.get("hi_c")
                     lo = d.get("lo_c")
@@ -505,8 +572,9 @@ def render_hub_home(
                     hi = d.get("hi_f", d.get("hi", "-"))
                     lo = d.get("lo_f", d.get("lo", "-"))
                     unit_sym = "&deg;F"
+                bdr = "border-left:1px solid #DFDFDF;" if d_idx > 0 else ""
                 day_cells.append(
-                    f'<td align="center" style="border-left:1px solid #DFDFDF; padding:2px 4px;">'
+                    f'<td width="33%" align="center" valign="top" style="{bdr} padding:3px 2px;">'
                     f'<b>{html.escape(d["date"])}</b><br>{hi}&deg;/{lo}{unit_sym}<br>'
                     f'<span style="font-size:10px; color:#555;">{html.escape(d["desc"])}</span></td>'
                 )
@@ -519,17 +587,25 @@ def render_hub_home(
             else:
                 main_temp = f'{weather["temp_f"]}&deg;F'
                 wind_str = f'{weather["wind_mph"]} mph'
+            forecast_row = (
+                '<tr><td colspan="2" style="border-top:1px solid #DFDFDF; padding-top:4px;">'
+                '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                + "".join(day_cells)
+                + '</tr></table></td></tr>'
+                if day_cells else ""
+            )
             weather_html = (
                 '<div class="group-panel" style="margin-bottom: 8px;">'
                 '<div class="card-title">Local Weather</div>'
-                '<div class="sunken" style="margin-top: 5px; padding: 6px;">'
-                '<table width="100%" cellpadding="2" cellspacing="0" border="0"><tr>'
-                f'<td valign="middle"><b>{html.escape(weather["location"])}</b><br>'
-                f'<span style="font-size:16px; font-weight:bold; color:#000080;">{main_temp}</span> '
-                f'&mdash; {html.escape(weather["condition"])}<br>'
+                '<div class="sunken" style="margin-top: 5px; padding: 5px;">'
+                '<table width="100%" cellpadding="2" cellspacing="0" border="0">'
+                '<tr>'
+                f'<td valign="middle"><b>{html.escape(weather["location"])}</b> &mdash; {html.escape(weather["condition"])}<br>'
                 f'<span style="font-size:10px; color:#555;">Wind {wind_str} | Humidity {weather["humidity"]}%</span></td>'
-                + "".join(day_cells)
-                + '</tr></table></div></div>'
+                f'<td valign="middle" align="right" nowrap><span style="font-size:16px; font-weight:bold; color:#000080;">{main_temp}</span></td>'
+                '</tr>'
+                + forecast_row
+                + '</table></div></div>'
             )
         else:
             weather_html = (
@@ -576,22 +652,22 @@ def render_hub_home(
         clip_inner = '<i>No clips yet. Share URLs or product keys between PCs.</i> <a class="btn98-sm" href="/clip">Open RetroClip</a>'
 
     bv_launch = (
-        f'<a class="btn98" href="{html.escape(bv_url)}"><b>Launch Browservice</b></a>'
+        f'<a class="btn98-sm" href="{html.escape(bv_url)}"><b>Launch &raquo;</b></a>'
         if bv_status["running"]
-        else '<span class="btn98" style="color:#808080;">Browservice Stopped</span>'
+        else '<span class="btn98-sm" style="color:#808080;">Stopped</span>'
     )
 
     body = f"""
-  <!-- Top Web Search & Direct URL Strip -->
+  <!-- Top Web Search & Direct URL Strip (2 clean rows for 800x600 IE 5+) -->
   <tr>
-    <td style="padding: 6px 6px 2px 6px;">
+    <td style="padding: 5px 5px 2px 5px;">
       <div class="group-panel">
         <table width="100%" cellpadding="2" cellspacing="0" border="0">
           <tr>
-            <td width="52%" valign="middle">
+            <td width="76" nowrap><b>Web Search:</b></td>
+            <td>
               <form method="GET" action="/search" style="margin: 0;">
-                <b>Web Search:</b>
-                <input type="text" name="q" size="24" class="input98">&nbsp;
+                <input type="text" name="q" size="34" class="input98">&nbsp;
                 <select name="mode" class="input98">
                   <option value="reader">Fast Reader (IE 5)</option>
                   <option value="browservice">Browservice (Google)</option>
@@ -600,10 +676,12 @@ def render_hub_home(
                 <input type="submit" value="Search" class="btn98">
               </form>
             </td>
-            <td width="48%" valign="middle" align="right">
+          </tr>
+          <tr>
+            <td width="76" nowrap><b>Go URL:</b></td>
+            <td>
               <form method="GET" action="/go-url" style="margin: 0;">
-                <b>Go URL:</b>
-                <input type="text" name="url" value="https://" size="22" class="input98">&nbsp;
+                <input type="text" name="url" value="https://" size="38" class="input98">&nbsp;
                 <input type="submit" name="via" value="Reader" class="btn98">
                 <input type="submit" name="via" value="Browservice" class="btn98">
               </form>
@@ -616,11 +694,11 @@ def render_hub_home(
 
   <!-- Classic 2-Column 90s Portal Body -->
   <tr>
-    <td style="padding: 6px;">
+    <td style="padding: 5px;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <!-- LEFT COLUMN: Bookmarks + Quick File Drop -->
-          <td width="48%" valign="top">
+          <td width="49%" valign="top">
 
             <div class="group-panel" style="margin-bottom: 8px;">
               <div class="card-title">
@@ -661,10 +739,10 @@ def render_hub_home(
 
           </td>
 
-          <td width="2%">&nbsp;</td>
+          <td width="8">&nbsp;</td>
 
           <!-- RIGHT COLUMN: Weather + News + Live Services -->
-          <td width="50%" valign="top">
+          <td width="49%" valign="top">
 
             {weather_html}
             {news_html}
@@ -687,28 +765,28 @@ def render_hub_home(
                       <img src="/icons/aim.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>AIM / ICQ OSCAR</b><br>
                       <span style="font-size:10px; color:#555;">Host: <b>{html.escape(adv_host)}:{oscar_port}</b> (TOC :{toc_port}) | {online_count} online / {user_count} users</span>
                     </td>
-                    <td class="file-cell" align="right" nowrap>{_status_badge(oscar_status["running"])}<br><a class="btn98-sm" href="/aim"><b>Sign Up &amp; Download AIM</b></a></td>
+                    <td class="file-cell" align="right" nowrap>{_status_badge(oscar_status["running"])}<br><a class="btn98-sm" href="/aim"><b>AIM Sign-Up &raquo;</b></a></td>
                   </tr>
                   <tr class="row-a">
                     <td class="file-cell">
                       <img src="/icons/disc.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>Retro Essentials Depot</b><br>
                       <span style="font-size:10px; color:#555;">Win98 SE SP3.56, IE6 SP1, NUSB 3.6e, DSClient, 7-Zip, DAEMON Tools, TightVNC, AIM 5.9</span>
                     </td>
-                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/depot"><b>Open Essentials &raquo;</b></a></td>
+                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/depot"><b>Essentials &raquo;</b></a></td>
                   </tr>
-                  <tr class="row-a">
+                  <tr class="row-b">
                     <td class="file-cell">
                       <img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>Ad &amp; Tracker Blocker</b><br>
                       <span style="font-size:10px; color:#555;">{adblock_status["domain_count"]:,} domains | {'LAN :' + str(adblock_status['port']) if adblock_status['expose_lan'] else 'Localhost (Browservice)'}</span>
                     </td>
                     <td class="file-cell" align="right" nowrap>{_status_badge(adblock_status["running"] and adblock_status["enabled"])}</td>
                   </tr>
-                  <tr class="row-b">
+                  <tr class="row-a">
                     <td class="file-cell">
                       <img src="/icons/tool.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>LAN Time (NTP) &amp; Setup</b><br>
                       <span style="font-size:10px; color:#555;">{html.escape(ntp_status["note"])}</span>
                     </td>
-                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/toolbox">Set Homepage &amp; Tools</a></td>
+                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/toolbox"><b>Tools &raquo;</b></a></td>
                   </tr>
                 </table>
               </div>
