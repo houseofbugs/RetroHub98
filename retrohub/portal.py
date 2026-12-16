@@ -10,7 +10,6 @@ import xml.etree.ElementTree as ET
 
 DEFAULT_BOOKMARKS = [
     {"category": "Retro Web", "title": "FrogFind (Vintage Search)", "url": "http://frogfind.com/"},
-    {"category": "Retro Web", "title": "68k.news (Lightweight News)", "url": "http://68k.news/"},
     {"category": "Retro Web", "title": "Digital Forge Systems", "url": "https://dfsys.it"},
     {"category": "Downloads & Drivers", "title": "VOGONS Vintage Driver Library", "url": "http://vogonsdrivers.com/"},
     {"category": "Downloads & Drivers", "title": "WinWorldPC Software Library", "url": "https://winworldpc.com/library/operating-systems"},

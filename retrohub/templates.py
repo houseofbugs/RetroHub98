@@ -445,7 +445,7 @@ def render_shell(
         <tr>
           <td class="status-cell" width="36%">{status_left}</td>
           <td class="status-cell" width="26%">{status_mid}</td>
-          <td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it">dfsys.it</a>) | {html.escape(host_display)}</td>
+          <td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>) | {html.escape(host_display)}</td>
         </tr>
       </table>
     </td>
@@ -514,9 +514,9 @@ def render_hub_home(
             primary_href = f"/reader?url={q_url}" if is_https else html.escape(url)
             links_li.append(
                 f'<tr><td style="padding: 2px 4px;">'
-                f'&bull;&nbsp;<a href="{primary_href}"><b>{title}</b></a> '
-                f'<a class="mini-tag" href="/reader?url={q_url}" title="Fast IE 5 Reader">R</a> '
-                f'<a class="mini-tag" href="/go-web?url={q_url}" title="Open in Browservice">BV</a>'
+                f'&bull;&nbsp;<a href="{primary_href}" target="_blank"><b>{title}</b></a> '
+                f'<a class="mini-tag" href="/reader?url={q_url}" target="_blank" title="Fast IE 5 Reader">R</a> '
+                f'<a class="mini-tag" href="/go-web?url={q_url}" target="_blank" title="Open in Browservice">BV</a>'
                 f'</td></tr>'
             )
         bm_sections.append(
@@ -626,8 +626,8 @@ def render_hub_home(
                 n_rows.append(
                     f'<tr class="{cls}"><td class="file-cell">'
                     f'<span class="tag-pill">{html.escape(item["source"])}</span> '
-                    f'<a href="/reader?url={q}">{html.escape(item["title"])}</a> '
-                    f'<a class="mini-tag" href="/go-web?url={q}" title="Open in Browservice">BV</a>'
+                    f'<a href="/reader?url={q}" target="_blank">{html.escape(item["title"])}</a> '
+                    f'<a class="mini-tag" href="/go-web?url={q}" target="_blank" title="Open in Browservice">BV</a>'
                     f'</td></tr>'
                 )
             news_inner = '<table width="100%" cellpadding="0" cellspacing="0" border="0">' + "".join(n_rows) + '</table>'
@@ -652,7 +652,7 @@ def render_hub_home(
         clip_inner = '<i>No clips yet. Share URLs or product keys between PCs.</i> <a class="btn98-sm" href="/clip">Open RetroClip</a>'
 
     bv_launch = (
-        f'<a class="btn98-sm" href="{html.escape(bv_url)}"><b>Launch &raquo;</b></a>'
+        f'<a class="btn98-sm" href="{html.escape(bv_url)}" target="_blank"><b>Launch &raquo;</b></a>'
         if bv_status["running"]
         else '<span class="btn98-sm" style="color:#808080;">Stopped</span>'
     )
@@ -677,7 +677,7 @@ def render_hub_home(
             </tr>
           </table>
         </form>
-        <form method="GET" action="/go-url" style="margin: 0;">
+        <form method="GET" action="/go-url" target="_blank" style="margin: 0;">
           <table width="100%" cellpadding="2" cellspacing="0" border="0">
             <tr>
               <td width="82" nowrap><b>Go&nbsp;URL:</b></td>
@@ -1046,7 +1046,7 @@ def render_reader_page(url_input, show_images, result, host_display, has_banner)
             '<div style="margin-bottom: 6px;">'
             f'<b>Page:</b> {html.escape(result["title"])} &nbsp;|&nbsp; '
             f'<a class="btn98-sm" href="/reader?url={q}&amp;images={toggle_img}">{toggle_lbl}</a> '
-            f'<a class="btn98-sm" href="/go-web?url={q}">Open Full Page in Browservice</a>'
+            f'<a class="btn98-sm" href="/go-web?url={q}" target="_blank">Open Full Page in Browservice</a>'
             '</div>'
             f'<div class="sunken reader-body">{result["body_html"]}</div>'
         )
@@ -1094,11 +1094,11 @@ def render_search_results_page(query_str, search_res, host_display, has_banner):
             q_url = urllib.parse.quote(item["url"], safe="")
             rows.append(
                 f'<tr class="{cls}"><td class="file-cell" style="padding: 6px 8px;">'
-                f'<a href="/reader?url={q_url}" style="font-size:12px;"><b>{html.escape(item["title"])}</b></a><br>'
+                f'<a href="/reader?url={q_url}" target="_blank" style="font-size:12px;"><b>{html.escape(item["title"])}</b></a><br>'
                 f'<span style="color:#006400; font-size:10px;">{html.escape(item["url"][:90])}</span><br>'
                 f'<span>{html.escape(item["snippet"])}</span><br>'
-                f'<a class="btn98-sm" href="/reader?url={q_url}">Read Fast (IE 5)</a> '
-                f'<a class="btn98-sm" href="/go-web?url={q_url}">Open in Browservice</a>'
+                f'<a class="btn98-sm" href="/reader?url={q_url}" target="_blank">Read Fast (IE 5)</a> '
+                f'<a class="btn98-sm" href="/go-web?url={q_url}" target="_blank">Open in Browservice</a>'
                 f'</td></tr>'
             )
         body_inner = '<div class="sunken"><table width="100%" cellpadding="0" cellspacing="0" border="0">' + "".join(rows) + '</table></div>'
@@ -1112,7 +1112,7 @@ def render_search_results_page(query_str, search_res, host_display, has_banner):
           <b>Search:</b> <input type="text" name="q" value="{html.escape(query_str)}" size="36" class="input98">
           <input type="hidden" name="mode" value="reader">
           <input type="submit" value="Search" class="btn98">&nbsp;
-          <a class="btn98" href="/go-web?url={q_google}">Try on Google (Browservice)</a>
+          <a class="btn98" href="/go-web?url={q_google}" target="_blank">Try on Google (Browservice)</a>
         </form>
       </div>
       {body_inner}
@@ -2058,7 +2058,11 @@ def render_depot_page(items, credits_list, host_display, has_banner):
             credit_str = html.escape(it["credit"])
             if it.get("source_url"):
                 q_src = urllib.parse.quote(it["source_url"], safe="")
-                credit_str += f' (<a href="/reader?url={q_src}">Source</a>)'
+                credit_str += f' (<a href="/reader?url={q_src}" target="_blank">Source</a>)'
+
+            note_html = ""
+            if it.get("note"):
+                note_html = f'<div style="margin: 3px 0 3px 20px; padding: 3px 6px; background-color: #FFFFE1; border: 1px solid #808000; color: #800000; font-size: 10px;"><b>{html.escape(it["note"])}</b></div>'
 
             rows.append(
                 f'<tr class="{cls}">'
@@ -2068,6 +2072,7 @@ def render_depot_page(items, credits_list, host_display, has_banner):
                 f'  <span class="tag-pill">{html.escape(it["os"])}</span> '
                 f'  <span style="color:#555; font-size:10px;">v{html.escape(it["version"])}</span><br>'
                 f'  <div style="margin: 3px 0 2px 20px;">{html.escape(it["description"])}</div>'
+                f'  {note_html}'
                 f'  <div style="margin-left: 20px; font-size:10px; color:#555;">Credit: {credit_str}</div>'
                 f'</td>'
                 f'<td class="file-cell" align="right" valign="middle" nowrap width="24%">{dl_cell}</td>'
@@ -2089,7 +2094,7 @@ def render_depot_page(items, credits_list, host_display, has_banner):
         link_html = ""
         if url:
             q_u = urllib.parse.quote(url, safe="")
-            link_html = f' &mdash; <a href="{html.escape(url)}">{html.escape(url)}</a> (<a href="/reader?url={q_u}">Reader</a>)'
+            link_html = f' &mdash; <a href="{html.escape(url)}" target="_blank">{html.escape(url)}</a> (<a href="/reader?url={q_u}" target="_blank">Reader</a>)'
         credit_rows.append(
             f'<tr class="{cls}"><td class="file-cell"><b>{html.escape(who)}</b>: {html.escape(what)}{link_html}</td></tr>'
         )
@@ -2099,7 +2104,7 @@ def render_depot_page(items, credits_list, host_display, has_banner):
     <td style="padding: 6px;">
       <div class="notice-ok" style="margin-bottom: 8px;">
         <b>Recommended Fresh Windows 98 SE Install Order:</b>
-        1) <b>NUSB 3.6e</b> (USB drives) &rarr;
+        1) <b>NUSB 3.6e</b> (USB drives &mdash; <i>or skip and use the SP 3.56 USB driver; do NOT install both!</i>) &rarr;
         2) <b>Windows Installer 2.0</b> &rarr;
         3) <b>Unofficial Win98 SE SP 3.56</b> (reboot) &rarr;
         4) <b>IE 6 SP1</b> &rarr;

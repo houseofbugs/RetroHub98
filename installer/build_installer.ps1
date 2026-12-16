@@ -11,7 +11,7 @@ if (-not (Test-Path "$Root\vendor\browservice\browservice.exe")) {
 }
 
 Write-Host "=== 2. Building RetroHub98.exe with PyInstaller ===" -ForegroundColor Cyan
-Remove-Item -Recurse -Force "$Root\build", "$Root\dist\RetroHub98" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$Root\build\retrohub98", "$Root\dist\RetroHub98" -ErrorAction SilentlyContinue
 pyinstaller --noconfirm --clean "$Root\installer\retrohub98.spec"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
 
