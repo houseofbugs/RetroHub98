@@ -23,7 +23,7 @@ def _load_tray_image(assets_dir):
     return Image.new("RGBA", (64, 64), (0, 128, 128, 255))
 
 
-def run_tray(config_store, service_manager, hub_port, on_quit):
+def run_tray(config_store, service_manager, hub_port, on_quit, updater=None):
     """Run blocking Windows System Tray icon until user selects Quit."""
     lan_ip = get_primary_lan_ip()
     hub_local = format_hub_url("127.0.0.1", hub_port)
@@ -69,6 +69,24 @@ def run_tray(config_store, service_manager, hub_port, on_quit):
         st = service_manager.adblock.get_status()
         return f"AdBlock Proxy - {'ON' if (st['running'] and st['enabled']) else 'OFF'} ({st['blocked_count']:,} blocked)"
 
+    def update_label(item):
+        if updater:
+            ust = updater.get_status()
+            if ust.get("update_available") and ust.get("latest"):
+                return f"Install Update (v{ust['latest']['version']}) Now!"
+        return "Check for Updates..."
+
+    def handle_update_click(icon, item):
+        if updater:
+            ust = updater.get_status()
+            if ust.get("update_available"):
+                updater.start_install_update()
+                webbrowser.open(hub_local.rstrip("/") + "/admin/update/status")
+                return
+            updater.check_for_updates()
+            icon.update_menu()
+        webbrowser.open(settings_url + "#updates")
+
     menu = pystray.Menu(
         pystray.MenuItem(f"{APP_NAME} v{__version__} ({hub_lan})", None, enabled=False),
         pystray.Menu.SEPARATOR,
@@ -96,6 +114,7 @@ def run_tray(config_store, service_manager, hub_port, on_quit):
             ),
         ),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem(update_label, handle_update_click),
         pystray.MenuItem("Quit RetroHub 98", quit_app),
     )
 

@@ -56,6 +56,21 @@
 
 ---
 
+## Auto-Updater & Keeping Browservice Chromium Current
+
+Upstream `ttalvitie/browservice` (`v0.9.12.2`) entered maintenance end-of-life with Chromium 144. **RetroHub 98** solves this cleanly in two ways:
+
+1. **Automated Fresh-CEF Browservice Builds (`.github/workflows/build-release.yml`):**
+   - Runs automatically on the **1st of every month** (or on-demand via GitHub Actions **Run workflow** / pushing a `v*` tag).
+   - Downloads the **latest stable official Spotify CEF `windows64` build** (e.g., Chromium 156/158+), applies our lightweight unpatched-CEF shim ([`installer/patch_browservice_unpatched_cef.py`](installer/patch_browservice_unpatched_cef.py)) replacing the 2 custom CEF hooks with native Win32 clipboard + native Windows font rendering, compiles a fresh `browservice.exe`, packages `RetroHub98-Setup-<version>.exe`, and emits **`latest.json`** + **`SHA256SUMS.txt`**.
+2. **Built-In RetroHub 98 Auto-Updater (Web UI, System Tray & CLI):**
+   - Displays the exact installed **RetroHub 98 version** and live **bundled Chromium/CEF version** inside **Settings** (`/admin/settings#updates`).
+   - Checks `https://dfsys.it/retrohub98/latest.json` (or a GitHub Releases API URL — configurable in Settings) automatically every 12 hours and notifies users via a Win98 banner in the Web UI and System Tray.
+   - **1-Click Update** downloads the new installer, verifies its **SHA-256 checksum**, runs a silent in-place upgrade (`/VERYSILENT`, preserving `UPLOAD/`, AIM accounts, RetroClip notes, bookmarks, and settings), and restarts RetroHub 98 automatically.
+   - **Server-Side CLI:** Run `RetroHub98.exe --check-update` or `RetroHub98.exe --update` from PowerShell or Windows Task Scheduler.
+
+---
+
 ## Building From Source (Developers)
 
 Requirements: **Windows 10/11 (x64)**, **Python 3.10+**, **PyInstaller**, **Pillow**, **pystray**, and **Inno Setup 6**.

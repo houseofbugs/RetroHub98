@@ -264,6 +264,8 @@ def render_shell(
     has_banner=True,
     msg=None,
     err=None,
+    update_notice=None,
+    extra_head="",
 ):
     tabs = [
         ("hub", "/", "Home", "computer.gif"),
@@ -305,10 +307,22 @@ def render_shell(
             '</td></tr>'
         )
 
+    update_html = ""
+    if update_notice:
+        update_html = (
+            '<tr><td style="padding: 4px 4px 0px 4px;">'
+            '<div class="notice-ok" style="background-color:#FFFACD;">'
+            f'<img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;'
+            f'<b>Update Available:</b> RetroHub 98 <b>v{html.escape(update_notice["version"])}</b> is ready! '
+            '<a href="/admin/settings#updates"><b>View &amp; 1-Click Install in Settings &raquo;</b></a>'
+            '</div></td></tr>'
+        )
+
     doc = f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
 <html>
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+{extra_head}
 <title>{html.escape(page_title)} - {APP_NAME}</title>
 <style type="text/css">
 {WIN98_CSS}
@@ -351,6 +365,7 @@ def render_shell(
     </td>
   </tr>
 
+  {update_html}
   {notice_html}
   {body_rows_html}
 
@@ -399,6 +414,7 @@ def render_hub_home(
     has_banner,
     msg=None,
     err=None,
+    update_notice=None,
 ):
     bv_port = int(cfg_data["browservice"].get("port", 8080))
     bv_host = host_display.split(":")[0] if ":" in host_display else lan_ip
@@ -683,6 +699,7 @@ def render_hub_home(
         has_banner=has_banner,
         msg=msg,
         err=err,
+        update_notice=update_notice,
     )
 
 
@@ -1464,6 +1481,7 @@ def render_settings_page(
     oscar_status,
     adblock_status,
     ntp_status,
+    updater_status,
     bv_logs,
     has_banner,
     msg=None,
@@ -1473,6 +1491,39 @@ def render_settings_page(
     bcfg = cfg_data["browservice"]
     acfg = cfg_data.get("adblock", {})
     pcfg = cfg_data.get("portal", {})
+    ucfg = cfg_data.get("updater", {})
+    bv_info = updater_status.get("browservice_info") or {}
+    chr_ver = bv_info.get("chromium_version", "Unknown")
+    chr_major = int(bv_info.get("chromium_major") or 0)
+    chr_badge = (
+        f'<span class="badge-on">Chromium {html.escape(chr_ver)}</span>'
+        if chr_major >= 150
+        else f'<span class="badge-off">Chromium {html.escape(chr_ver)} (Older CEF — update available via Fresh-CEF release!)</span>'
+    )
+
+    upd_auto_chk = "checked" if ucfg.get("auto_check", True) else ""
+    upd_avail_html = ""
+    if updater_status.get("update_available") and updater_status.get("latest"):
+        lat = updater_status["latest"]
+        notes_html = html.escape(lat.get("notes") or "Includes latest RetroHub 98 improvements and Chromium security patches.")
+        size_mb = f"{lat['size_bytes'] / (1024*1024):.1f} MB" if lat.get("size_bytes") else ""
+        sha_str = (lat.get("sha256") or "")[:16] + "..." if lat.get("sha256") else "Not provided"
+        upd_avail_html = (
+            '<div class="notice-ok" style="margin: 6px 0; background-color: #FFFACD;">'
+            f'<b>New Release Ready: RetroHub 98 v{html.escape(lat["version"])}</b> '
+            f'{("(Chromium " + html.escape(lat["chromium_version"]) + ")") if lat.get("chromium_version") else ""} '
+            f'{size_mb}<br>'
+            f'<div style="margin:4px 0; font-size:10px; white-space:pre-wrap;">{notes_html}</div>'
+            f'<span style="font-size:10px; color:#555;">SHA-256: <code>{html.escape(sha_str)}</code></span><br><br>'
+            '<form method="POST" action="/admin/update/apply" style="display:inline; margin:0;">'
+            '<input type="submit" value="Download &amp; Install Update Now (1-Click)" class="btn98" style="font-weight:bold;">'
+            '</form>'
+            '</div>'
+        )
+    elif updater_status.get("state") == "up_to_date":
+        upd_avail_html = f'<div style="margin:4px 0;" class="badge-on">RetroHub 98 v{__version__} is up to date!</div>'
+    elif updater_status.get("last_error"):
+        upd_avail_html = f'<div style="margin:4px 0; color:#800000;">{html.escape(updater_status["last_error"])}</div>'
 
     bv_auto_chk = "checked" if bcfg.get("auto_start", True) else ""
     bv_bar_chk = "checked" if bcfg.get("show_control_bar", True) else ""
@@ -1512,6 +1563,44 @@ def render_settings_page(
     body = f"""
   <tr>
     <td style="padding: 6px;">
+
+      <!-- Updates & Bundled Chromium/CEF Security -->
+      <a name="updates"></a>
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title"><img src="/icons/shield.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;Software Updates &amp; Bundled Browservice Chromium Security</div>
+        <div style="padding: 6px 2px 2px 2px;">
+          <table width="100%" cellpadding="2" cellspacing="0" border="0">
+            <tr>
+              <td>
+                <b>Installed RetroHub 98:</b> v{__version__} &nbsp;|&nbsp;
+                <b>Embedded Browser Engine:</b> {chr_badge}<br>
+                <span style="font-size:10px; color:#444;">CEF Build: <code>{html.escape(bv_info.get("cef_version", "Unknown"))}</code> &nbsp;|&nbsp; Last checked: {html.escape(updater_status.get("last_checked", "Never"))}</span>
+              </td>
+              <td align="right" nowrap valign="top">
+                <form method="POST" action="/admin/update/check" style="display:inline; margin:0;">
+                  <input type="submit" value="Check for Updates Now" class="btn98">
+                </form>
+              </td>
+            </tr>
+          </table>
+          {upd_avail_html}
+          <form method="POST" action="/admin/settings/save-updater" style="margin: 6px 0 0 0;">
+            <table width="100%" cellpadding="2" cellspacing="0" border="0">
+              <tr>
+                <td width="160"><b>Update Manifest URL:</b></td>
+                <td><input type="text" name="manifest_url" value="{html.escape(ucfg.get('manifest_url') or '')}" size="48" class="input98"> <span style="font-size:10px; color:#555;">(dfsys.it latest.json or GitHub Releases API)</span></td>
+              </tr>
+              <tr>
+                <td>&nbsp;</td>
+                <td>
+                  <label><input type="checkbox" name="auto_check" value="1" {upd_auto_chk}> Automatically check for updates in background</label>&nbsp;&nbsp;
+                  <input type="submit" value="Save Update Settings" class="btn98-sm">
+                </td>
+              </tr>
+            </table>
+          </form>
+        </div>
+      </div>
 
       <!-- Services Control Panel -->
       <div class="group-panel" style="margin-bottom: 8px;">
@@ -1691,3 +1780,58 @@ def render_settings_page(
         msg=msg,
         err=err,
     )
+
+
+def render_update_progress_page(updater_status, host_display, has_banner):
+    """Zero-JS auto-refreshing Windows 98 update progress page (IE 5+ compatible)."""
+    state = updater_status.get("state", "idle")
+    pct = max(0, min(100, int(updater_status.get("progress_pct", 0))))
+    ptext = updater_status.get("progress_text") or "Preparing update..."
+    in_progress = state in ("downloading", "verifying", "installing")
+    refresh_tag = '<meta http-equiv="refresh" content="3">' if in_progress else ""
+
+    bar_html = (
+        '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="height:20px;"><tr>'
+        f'<td width="{max(2, pct)}%" bgcolor="#000080" style="color:#FFFFFF; font-weight:bold; text-align:center; font-size:10px;">{pct}%</td>'
+        f'<td width="{max(0, 100 - max(2, pct))}%" bgcolor="#FFFFFF">&nbsp;</td>'
+        '</tr></table>'
+    )
+
+    extra_msg = ""
+    if state == "installing":
+        extra_msg = (
+            '<p><b>Installing silently &amp; restarting RetroHub 98...</b><br>'
+            'Your <code>UPLOAD/</code> files, AIM accounts, RetroClip notes, and settings are preserved. '
+            'Wait ~20 seconds and click <a href="/"><b>Return to RetroHub 98</b></a>.</p>'
+        )
+    elif state == "error":
+        extra_msg = f'<div class="notice-err">{html.escape(updater_status.get("last_error", "Update failed."))}</div><br><a class="btn98" href="/admin/settings#updates">Back to Settings</a>'
+    elif not in_progress:
+        extra_msg = '<p><a class="btn98" href="/admin/settings#updates">Back to Settings</a></p>'
+
+    body = f"""
+  <tr>
+    <td style="padding: 12px;">
+      <div class="group-panel" style="padding: 12px;">
+        <div class="card-title">RetroHub 98 Auto-Updater</div>
+        <div style="padding: 12px 4px;">
+          <b>Status:</b> {html.escape(state.upper())}<br>
+          <p>{html.escape(ptext)}</p>
+          {bar_html}
+          {extra_msg}
+        </div>
+      </div>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "Updating RetroHub 98",
+        "settings",
+        body,
+        f"Updater: {state}",
+        f"{pct}%",
+        host_display,
+        has_banner=has_banner,
+        extra_head=refresh_tag,
+    )
+

@@ -1,0 +1,220 @@
+name: Build Fresh-CEF Browservice & RetroHub 98 Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.1)"
+        required: false
+        default: "1.0.1"
+      publish_release:
+        description: "Publish GitHub Release with Installer + latest.json"
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    # Rebuild automatically on the 1st of every month to pick up latest Chromium/CEF security patches
+    - cron: "0 6 1 * *"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout RetroHub 98
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow pystray pyinstaller
+
+      - name: Resolve latest stable Spotify CEF windows64 build
+        id: cef
+        shell: pwsh
+        run: |
+          $idx = Invoke-RestMethod -Uri "https://cef-builds.spotifycdn.com/index.json"
+          $stable = $idx.windows64.versions | Where-Object { $_.channel -eq "stable" } | Select-Object -First 1
+          $fileObj = $stable.files | Where-Object { $_.type -eq "minimal" } | Select-Object -First 1
+          if (-not $fileObj) {
+            $fileObj = $stable.files | Where-Object { $_.type -eq "standard" } | Select-Object -First 1
+          }
+          $url = "https://cef-builds.spotifycdn.com/$($fileObj.name)"
+          Write-Host "Latest CEF      : $($stable.cef_version)"
+          Write-Host "Latest Chromium : $($stable.chromium_version)"
+          Write-Host "Tarball URL     : $url"
+          "cef_version=$($stable.cef_version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "chromium_version=$($stable.chromium_version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "cef_url=$url" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "cef_filename=$($fileObj.name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Cache vcpkg packages for Browservice
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg_cache
+          key: vcpkg-browservice-win64-v1
+
+      - name: Install Browservice C++ dependencies via vcpkg
+        shell: pwsh
+        run: |
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "C:\vcpkg_cache"
+          New-Item -ItemType Directory -Force -Path "C:\vcpkg_cache" | Out-Null
+          $vcpkg = "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe"
+          & $vcpkg install openssl:x64-windows pango:x64-windows "poco[netssl]:x64-windows" libjpeg-turbo:x64-windows
+          & $vcpkg integrate install
+
+      - name: Build Browservice against latest official Spotify CEF (Chromium ${{ steps.cef.outputs.chromium_version }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $work = "C:\bv"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+          Write-Host "Cloning ttalvitie/browservice..."
+          git clone --depth 1 https://github.com/ttalvitie/browservice.git "$work\src"
+
+          Write-Host "Applying RetroHub 98 unpatched-CEF compatibility patch..."
+          python "$env:GITHUB_WORKSPACE\installer\patch_browservice_unpatched_cef.py" "$work\src"
+
+          Write-Host "Generating retrojsvice HTML C++ bundle (BOM-free UTF-8)..."
+          New-Item -ItemType Directory -Force -Path "$work\src\viceplugins\retrojsvice\gen" | Out-Null
+          python -c "import subprocess; open(r'$work\src\viceplugins\retrojsvice\gen\html.cpp','wb').write(subprocess.check_output(['python','gen_html_cpp.py'], cwd=r'$work\src\viceplugins\retrojsvice'))"
+
+          Write-Host "Downloading official Spotify CEF tarball..."
+          $cefArchive = "$work\$($env:CEF_FILENAME)"
+          Invoke-WebRequest -Uri $env:CEF_URL -OutFile $cefArchive -UseBasicParsing
+
+          Write-Host "Extracting CEF..."
+          New-Item -ItemType Directory -Force -Path "$work\cef_tmp" | Out-Null
+          tar -xf $cefArchive -C "$work\cef_tmp"
+          $extracted = Get-ChildItem "$work\cef_tmp" -Directory | Select-Object -First 1
+          Move-Item $extracted.FullName "$work\src\winbuild\cef"
+
+          # Hook Browservice CMakeLists into CEF distribution CMakeLists
+          Add-Content -Path "$work\src\winbuild\cef\CMakeLists.txt" -Value "`nadd_subdirectory(`${CMAKE_CURRENT_SOURCE_DIR}/.. `${CMAKE_CURRENT_BINARY_DIR}/browservice)"
+
+          Write-Host "Configuring CMake (VS 2022 x64)..."
+          $cefBuild = "$work\src\winbuild\cef\build"
+          New-Item -ItemType Directory -Force -Path $cefBuild | Out-Null
+          Push-Location $cefBuild
+          cmake -G "Visual Studio 17 2022" -A x64 -DUSE_SANDBOX=OFF ..
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+          # Wire MSBuild vcpkg integration exactly like Browservice's build_windows.py
+          $vcpkgProps = "$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\msbuild\vcpkg.props"
+          $vcpkgTargets = "$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\msbuild\vcpkg.targets"
+          Set-Content -Path "$cefBuild\Directory.Build.props" -Value "<Project><Import Project=`"$vcpkgProps`" /></Project>" -Encoding ascii
+          Set-Content -Path "$cefBuild\Directory.Build.targets" -Value "<Project><Import Project=`"$vcpkgTargets`" /></Project>" -Encoding ascii
+
+          Write-Host "Compiling Browservice & Retrojsvice (Release x64)..."
+          cmake --build . --config Release --target browservice --parallel
+          if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
+          Pop-Location
+
+          # Assemble fresh vendor\browservice directory
+          $dest = "$env:GITHUB_WORKSPACE\vendor\browservice"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item "$cefBuild\browservice\Release\*" $dest -Recurse -Force
+
+          # Include MSVC runtime DLLs for self-contained distribution
+          $redist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($redist) {
+            foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+              $srcDll = Join-Path $redist.FullName $dll
+              if (Test-Path $srcDll) { Copy-Item $srcDll $dest -Force }
+            }
+          }
+
+          Write-Host "Verifying freshly built browservice.exe:"
+          $verOut = & "$dest\browservice.exe" --version 2>&1
+          Write-Host $verOut
+          $global:LASTEXITCODE = 0
+          if ($verOut -notmatch "built with CEF") { throw "browservice.exe --version did not print CEF version!" }
+        env:
+          CEF_URL: ${{ steps.cef.outputs.cef_url }}
+          CEF_FILENAME: ${{ steps.cef.outputs.cef_filename }}
+
+      - name: Fetch Open OSCAR Server & refresh AdBlock blocklist
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $oosDir = "$env:GITHUB_WORKSPACE\vendor\open_oscar_server"
+          New-Item -ItemType Directory -Force -Path $oosDir | Out-Null
+          $zip = "$oosDir.zip"
+          Invoke-WebRequest -Uri "https://github.com/mk6i/open-oscar-server/releases/download/v0.25.0/open_oscar_server.0.25.0.windows.x86_64.zip" -OutFile $zip -UseBasicParsing
+          Expand-Archive -Path $zip -DestinationPath $oosDir -Force
+          Remove-Item $zip -Force
+          $sub = Get-ChildItem $oosDir -Directory | Select-Object -First 1
+          if ($sub) {
+            Get-ChildItem $sub.FullName | Move-Item -Destination $oosDir -Force
+            Remove-Item $sub.FullName -Force
+          }
+
+          # Refresh bundled offline adblock domain list
+          python -c "import urllib.request, re; srcs=['https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext','https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts']; doms=set(); r=re.compile(r'^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([a-zA-Z0-9._-]+)'); skip={'localhost','0.0.0.0','broadcasthost'}; [doms.add(m.group(1).lower().strip('.')) for u in srcs for line in urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent':'RetroHub98'}), timeout=20).read().decode('utf-8','ignore').splitlines() if (m:=r.match(line.strip())) and '.' in m.group(1) and m.group(1).lower() not in skip]; open('assets/blocklist.txt','w',encoding='ascii').write('# RetroHub 98 Refreshed Blocklist\n'+'\n'.join(sorted(doms))+'\n'); print('Blocklist domains:', len(doms))"
+
+      - name: Determine release version & stamp files
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $v = $env:GITHUB_REF_NAME -replace "^v", ""
+          } elseif ("${{ github.event.inputs.version }}" -ne "") {
+            $v = "${{ github.event.inputs.version }}"
+          } else {
+            $v = "1.0.$(Get-Date -Format 'yyyyMMdd')"
+          }
+          Write-Host "Building RetroHub 98 version: $v"
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          (Get-Content "retrohub\__init__.py") -replace '__version__ = "[^"]+"', "__version__ = `"$v`"" | Set-Content "retrohub\__init__.py"
+          (Get-Content "installer\retrohub98.iss") -replace '#define MyAppVersion "[^"]+"', "#define MyAppVersion `"$v`"" | Set-Content "installer\retrohub98.iss"
+
+      - name: Build RetroHub98.exe & Windows Installer (Inno Setup 6)
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File "installer\build_installer.ps1"
+          $inst = Get-ChildItem "dist\installer\RetroHub98-Setup-*.exe" | Select-Object -First 1
+          python "installer\generate_manifest.py" `
+            --installer "$($inst.FullName)" `
+            --version "${{ steps.ver.outputs.version }}" `
+            --notes "RetroHub 98 v${{ steps.ver.outputs.version }} with freshly compiled Browservice (Chromium ${{ steps.cef.outputs.chromium_version }}), Open OSCAR Server, and updated AdBlock blocklist."
+          Compress-Archive -Path "vendor\browservice\*" -DestinationPath "dist\installer\browservice-fresh-cef-${{ steps.cef.outputs.chromium_version }}-windows64.zip" -Force
+
+      - name: Upload Installer, Fresh-CEF Browservice & latest.json Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroHub98-v${{ steps.ver.outputs.version }}-Chromium-${{ steps.cef.outputs.chromium_version }}
+          path: |
+            dist/installer/RetroHub98-Setup-*.exe
+            dist/installer/latest.json
+            dist/installer/SHA256SUMS.txt
+            dist/installer/browservice-fresh-cef-*.zip
+
+      - name: Publish GitHub Release (on tag or manual request)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: "RetroHub 98 v${{ steps.ver.outputs.version }} (Chromium ${{ steps.cef.outputs.chromium_version }})"
+          body: |
+            ### RetroHub 98 v${{ steps.ver.outputs.version }} — Digital Forge Systems (dfsys.it)
+            - **Freshly compiled Browservice** against official Spotify CEF (`${{ steps.cef.outputs.cef_version }}` / **Chromium ${{ steps.cef.outputs.chromium_version }}**)
+            - **Open OSCAR Server** (`v0.25.0`) + full AIM Admin Web UI
+            - **Refreshed 90,000+ domain offline AdBlock blocklist**
+            - Includes `latest.json` and `SHA256SUMS.txt` ready for one-click Auto-Updater hosting on `dfsys.it`.
+          files: |
+            dist/installer/RetroHub98-Setup-*.exe
+            dist/installer/latest.json
+            dist/installer/SHA256SUMS.txt

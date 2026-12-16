@@ -22,6 +22,7 @@ import webbrowser
 from retrohub import APP_NAME, __version__
 from retrohub.config import ConfigStore, format_hub_url, get_lan_ips
 from retrohub.services import ServiceManager
+from retrohub.updater import AutoUpdater
 from retrohub.web import RetroHubHTTPServer, RetroHubRequestHandler
 
 
@@ -51,7 +52,7 @@ def _port_is_in_use(port):
     return False
 
 
-def _bind_hub_server(host, preferred_port, cfg, services, max_tries=100):
+def _bind_hub_server(host, preferred_port, cfg, services, updater=None, max_tries=100):
     """
     Bind RetroHubHTTPServer starting at preferred_port (default 80).
     If the port is already occupied, automatically increment (80 -> 81 -> 82...) until free.
@@ -64,7 +65,7 @@ def _bind_hub_server(host, preferred_port, cfg, services, max_tries=100):
         if _port_is_in_use(candidate):
             continue
         try:
-            httpd = RetroHubHTTPServer((host, candidate), RetroHubRequestHandler, cfg, services)
+            httpd = RetroHubHTTPServer((host, candidate), RetroHubRequestHandler, cfg, services, updater=updater)
             return httpd, candidate
         except OSError as exc:
             last_err = exc
@@ -78,9 +79,31 @@ def main():
     parser.add_argument("--port", type=int, default=None, help="Override preferred Hub HTTP port (auto-increments if busy)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open browser on startup")
     parser.add_argument("--open-browser", action="store_true", help="Open Hub dashboard in default browser on startup")
+    parser.add_argument("--check-update", action="store_true", help="Check for RetroHub 98 updates and exit")
+    parser.add_argument("--update", action="store_true", help="Check and apply RetroHub 98 update silently from CLI")
     args = parser.parse_args()
 
     cfg = ConfigStore()
+    if args.check_update or args.update:
+        upd = AutoUpdater(cfg)
+        ok, msg = upd.check_for_updates()
+        print(msg)
+        st = upd.get_status()
+        bv = st.get("browservice_info") or {}
+        print(f"Installed RetroHub 98: v{__version__} | Embedded Chromium: {bv.get('chromium_version', 'Unknown')}")
+        if args.update and st.get("update_available"):
+            ok2, msg2 = upd.start_install_update()
+            print(msg2)
+            if ok2:
+                import time
+                while True:
+                    cur = upd.get_status()
+                    print(cur.get("progress_text", ""))
+                    if cur.get("state") in ("error", "idle"):
+                        break
+                    time.sleep(1.5)
+        sys.exit(0 if ok else 1)
+
     hub_cfg = cfg.get_all()["hub"]
     host = hub_cfg.get("host") or "0.0.0.0"
     preferred_port = args.port if args.port is not None else int(hub_cfg.get("port", 80))
@@ -93,24 +116,29 @@ def main():
             sys.exit(0)
 
     services = ServiceManager(cfg)
-    httpd, active_port = _bind_hub_server(host, preferred_port, cfg, services)
-    cfg.active_hub_port = active_port
-
     shutdown_event = threading.Event()
+    httpd_holder = {"httpd": None}
 
     def cleanup():
         if shutdown_event.is_set():
             return
         shutdown_event.set()
-        try:
-            httpd.shutdown()
-        except Exception:
-            pass
-        try:
-            httpd.server_close()
-        except Exception:
-            pass
+        updater.stop()
+        if httpd_holder["httpd"] is not None:
+            try:
+                httpd_holder["httpd"].shutdown()
+            except Exception:
+                pass
+            try:
+                httpd_holder["httpd"].server_close()
+            except Exception:
+                pass
         services.stop_all()
+
+    updater = AutoUpdater(cfg, on_before_install=cleanup)
+    httpd, active_port = _bind_hub_server(host, preferred_port, cfg, services, updater=updater)
+    httpd_holder["httpd"] = httpd
+    cfg.active_hub_port = active_port
 
     atexit.register(cleanup)
 
@@ -124,8 +152,9 @@ def main():
         except Exception:
             pass
 
-    # Start AdBlock Proxy, NTP, Open OSCAR, and Browservice (using active_hub_port for Home button!)
+    # Start AdBlock Proxy, NTP, Open OSCAR, Browservice, and Background Update Checker
     services.start_enabled()
+    updater.start_background_checker()
 
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     http_thread.start()
@@ -166,7 +195,7 @@ def main():
     else:
         from retrohub.tray import run_tray
         try:
-            run_tray(cfg, services, active_port, on_quit=cleanup)
+            run_tray(cfg, services, active_port, on_quit=cleanup, updater=updater)
         finally:
             cleanup()
 

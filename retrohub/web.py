@@ -35,6 +35,7 @@ from .templates import (
     render_search_results_page,
     render_settings_page,
     render_toolbox_page,
+    render_update_progress_page,
 )
 
 
@@ -44,9 +45,10 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # without raising OSError! Disable allow_reuse_address on Windows and use SO_EXCLUSIVEADDRUSE instead.
     allow_reuse_address = (sys.platform != "win32")
 
-    def __init__(self, server_address, handler_class, config_store, service_manager):
+    def __init__(self, server_address, handler_class, config_store, service_manager, updater=None):
         self.cfg = config_store
         self.services = service_manager
+        self.updater = updater
         self.oscar_api = OscarAdminClient(config_store)
         self.portal_cache = PortalDataCache(config_store)
         self.clips = RetroClipStore(config_store)
@@ -153,11 +155,13 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         return {k: v[0] for k, v in parsed.items()}
 
     def _redirect_with_flash(self, target, msg=None, err=None):
-        sep = "&" if "?" in target else "?"
+        base, hash_sep, frag = target.partition("#")
+        suffix = f"#{frag}" if hash_sep else ""
+        sep = "&" if "?" in base else "?"
         if msg:
-            self._send_redirect(f"{target}{sep}msg=" + urllib.parse.quote(msg))
+            self._send_redirect(f"{base}{sep}msg=" + urllib.parse.quote(msg) + suffix)
         elif err:
-            self._send_redirect(f"{target}{sep}err=" + urllib.parse.quote(err))
+            self._send_redirect(f"{base}{sep}err=" + urllib.parse.quote(err) + suffix)
         else:
             self._send_redirect(target)
 
@@ -440,6 +444,11 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             news_items = self.server.portal_cache.get_news()
             clips = self.server.clips.list_clips()
             latest_clip = clips[0] if clips else None
+            upd_notice = None
+            if self.server.updater:
+                ust = self.server.updater.get_status()
+                if ust.get("update_available") and ust.get("latest"):
+                    upd_notice = ust["latest"]
 
             page = render_hub_home(
                 cfg_data=cfg_data,
@@ -459,6 +468,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 has_banner=self._has_banner(),
                 msg=msg,
                 err=err,
+                update_notice=upd_notice,
             )
             self._send_bytes(
                 200,
@@ -552,6 +562,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
             if raw_path == "/admin/settings":
                 cfg_data = self.server.cfg.get_all()
+                upd_st = self.server.updater.get_status() if self.server.updater else {}
                 page = render_settings_page(
                     cfg_data=cfg_data,
                     upload_dir_effective=self.server.cfg.get_upload_dir(),
@@ -562,11 +573,24 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     oscar_status=self.server.services.oscar.get_status(),
                     adblock_status=self.server.services.adblock.get_status(),
                     ntp_status=self.server.services.ntp.get_status(),
+                    updater_status=upd_st,
                     bv_logs=self.server.services.browservice.get_logs(80),
                     has_banner=self._has_banner(),
                     msg=msg,
                     err=err,
                 )
+                self._send_bytes(
+                    200,
+                    "text/html; charset=utf-8",
+                    page,
+                    {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                    send_body=send_body,
+                )
+                return
+
+            if raw_path == "/admin/update/status":
+                upd_st = self.server.updater.get_status() if self.server.updater else {}
+                page = render_update_progress_page(upd_st, self._host_display(), self._has_banner())
                 self._send_bytes(
                     200,
                     "text/html; charset=utf-8",
@@ -966,6 +990,34 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             }
             self.server.cfg.update_section("hub", updates)
             self._redirect_with_flash(back_settings, msg="Saved RetroHub 98 core settings.")
+            return
+
+        if raw_path == "/admin/settings/save-updater":
+            updates = {
+                "manifest_url": (form.get("manifest_url") or "").strip(),
+                "auto_check": form.get("auto_check") == "1",
+            }
+            self.server.cfg.update_section("updater", updates)
+            self._redirect_with_flash(back_settings + "#updates", msg="Saved Auto-Updater settings.")
+            return
+
+        if raw_path == "/admin/update/check":
+            if not self.server.updater:
+                self._redirect_with_flash(back_settings + "#updates", err="Updater not initialized.")
+                return
+            ok, text = self.server.updater.check_for_updates()
+            self._redirect_with_flash(back_settings + "#updates", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/update/apply":
+            if not self.server.updater:
+                self._redirect_with_flash(back_settings + "#updates", err="Updater not initialized.")
+                return
+            ok, text = self.server.updater.start_install_update()
+            if ok:
+                self._send_redirect("/admin/update/status")
+            else:
+                self._redirect_with_flash(back_settings + "#updates", err=text)
             return
 
         self._send_error_page(404, "Not Found", "Unknown admin action.")

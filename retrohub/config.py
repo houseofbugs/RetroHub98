@@ -61,6 +61,11 @@ DEFAULT_CONFIG = {
         "bookmarks": DEFAULT_BOOKMARKS,
         "rss_feeds": DEFAULT_RSS_FEEDS,
     },
+    "updater": {
+        "auto_check": True,
+        "check_interval_hours": 12,
+        "manifest_url": "https://dfsys.it/retrohub98/latest.json",
+    },
 }
 
 
