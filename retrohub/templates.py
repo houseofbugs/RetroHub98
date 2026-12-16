@@ -269,12 +269,14 @@ def render_shell(
 ):
     tabs = [
         ("hub", "/", "Home", "computer.gif"),
+        ("depot", "/depot", "Essentials", "disc.gif"),
         ("files", "/files/", "Files", "folder.gif"),
+        ("aim_hub", "/aim", "AIM", "aim.gif"),
         ("reader", "/reader", "Reader", "news.gif"),
-        ("clip", "/clip", "RetroClip", "clip.gif"),
-        ("toolbox", "/toolbox", "Toolbox", "tool.gif"),
-        ("aim", "/admin/aim", "AIM Admin", "aim.gif"),
-        ("settings", "/admin/settings", "Settings", "gear.gif"),
+        ("clip", "/clip", "Clip", "clip.gif"),
+        ("toolbox", "/toolbox", "Tools", "tool.gif"),
+        ("aim", "/admin/aim", "AIM Admin", "gear.gif"),
+        ("settings", "/admin/settings", "Settings", "shield.gif"),
     ]
     nav_parts = []
     for key, href, label, icon in tabs:
@@ -660,7 +662,14 @@ def render_hub_home(
                       <img src="/icons/aim.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>AIM / ICQ OSCAR</b><br>
                       <span style="font-size:10px; color:#555;">Host: <b>{html.escape(adv_host)}:{oscar_port}</b> (TOC :{toc_port}) | {online_count} online / {user_count} users</span>
                     </td>
-                    <td class="file-cell" align="right" nowrap>{_status_badge(oscar_status["running"])}<br><a class="btn98-sm" href="/admin/aim">AIM Admin</a></td>
+                    <td class="file-cell" align="right" nowrap>{_status_badge(oscar_status["running"])}<br><a class="btn98-sm" href="/aim"><b>Sign Up &amp; Download AIM</b></a></td>
+                  </tr>
+                  <tr class="row-a">
+                    <td class="file-cell">
+                      <img src="/icons/disc.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;<b>Retro Essentials Depot</b><br>
+                      <span style="font-size:10px; color:#555;">Win98 SE SP3.56, IE6 SP1, NUSB 3.6e, DSClient, 7-Zip, DAEMON Tools, TightVNC, AIM 5.9</span>
+                    </td>
+                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/depot"><b>Open Essentials &raquo;</b></a></td>
                   </tr>
                   <tr class="row-a">
                     <td class="file-cell">
@@ -1307,6 +1316,7 @@ def render_aim_admin_page(
 
     api_warn_html = f'<div class="notice-err" style="margin-bottom:6px;">Open OSCAR Management API notice: {html.escape(api_err)}</div>' if api_err else ""
     disable_auth_chk = "checked" if ocfg.get("disable_auth") else ""
+    self_signup_chk = "checked" if ocfg.get("allow_self_signup", True) else ""
     auto_start_chk = "checked" if ocfg.get("auto_start", True) else ""
     icq_chk = "checked" if ocfg.get("icq_legacy_enabled", True) else ""
     webapi_chk = "checked" if ocfg.get("webapi_enabled", False) else ""
@@ -1437,6 +1447,7 @@ def render_aim_admin_page(
             <tr>
               <td><b>Protocols &amp; Auth:</b></td>
               <td>
+                <label><input type="checkbox" name="allow_self_signup" value="1" {self_signup_chk}> Allow public AIM account sign-up on <code>/aim</code></label><br>
                 <label><input type="checkbox" name="disable_auth" value="1" {disable_auth_chk}> Open Login (Disable Auth / Auto-register any screen name)</label><br>
                 <label><input type="checkbox" name="icq_legacy_enabled" value="1" {icq_chk}> Legacy ICQ (v2-v5) UDP port</label> <input type="text" name="icq_legacy_port" value="{ocfg.get('icq_legacy_port', 4000)}" size="6" class="input98">&nbsp;
                 <label><input type="checkbox" name="webapi_enabled" value="1" {webapi_chk}> WebAPI port</label> <input type="text" name="webapi_port" value="{ocfg.get('webapi_port', 8081)}" size="6" class="input98"><br>
@@ -1834,4 +1845,248 @@ def render_update_progress_page(updater_status, host_display, has_banner):
         has_banner=has_banner,
         extra_head=refresh_tag,
     )
+
+
+# ---------------------------------------------------------------------------
+# 8. Retro Essentials Depot (/depot)
+# ---------------------------------------------------------------------------
+def render_depot_page(items, credits_list, host_display, has_banner):
+    grouped = {}
+    avail_count = 0
+    total_size = 0
+    for it in items:
+        grouped.setdefault(it["category"], []).append(it)
+        if it["available"]:
+            avail_count += 1
+            total_size += it["size"]
+
+    sections = []
+    for cat, cat_items in grouped.items():
+        rows = []
+        for idx, it in enumerate(cat_items):
+            cls = "row-a" if idx % 2 == 0 else "row-b"
+            q_fn = urllib.parse.quote(it["filename"], safe="")
+            if it["available"]:
+                dl_cell = (
+                    f'<a class="btn98" href="/depot/download/{q_fn}"><b>Download</b></a><br>'
+                    f'<span style="font-size:10px; color:#555;">{format_size(it["size"])}</span>'
+                )
+            else:
+                dl_cell = '<span class="btn98-sm" style="color:#808080;">Not Bundled</span>'
+
+            credit_str = html.escape(it["credit"])
+            if it.get("source_url"):
+                q_src = urllib.parse.quote(it["source_url"], safe="")
+                credit_str += f' (<a href="/reader?url={q_src}">Source</a>)'
+
+            rows.append(
+                f'<tr class="{cls}">'
+                f'<td class="file-cell" valign="top" width="76%">'
+                f'  <img src="/icons/{it["icon"]}" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
+                f'  <b>{html.escape(it["name"])}</b> '
+                f'  <span class="tag-pill">{html.escape(it["os"])}</span> '
+                f'  <span style="color:#555; font-size:10px;">v{html.escape(it["version"])}</span><br>'
+                f'  <div style="margin: 3px 0 2px 20px;">{html.escape(it["description"])}</div>'
+                f'  <div style="margin-left: 20px; font-size:10px; color:#555;">Credit: {credit_str}</div>'
+                f'</td>'
+                f'<td class="file-cell" align="right" valign="middle" nowrap width="24%">{dl_cell}</td>'
+                f'</tr>'
+            )
+
+        sections.append(
+            '<div class="group-panel" style="margin-bottom: 8px;">'
+            f'<div class="card-title">{html.escape(cat)}</div>'
+            '<div class="sunken" style="margin-top: 5px;">'
+            '<table width="100%" cellpadding="0" cellspacing="0" border="0">'
+            + "".join(rows)
+            + '</table></div></div>'
+        )
+
+    credit_rows = []
+    for idx, (who, what, url) in enumerate(credits_list):
+        cls = "row-a" if idx % 2 == 0 else "row-b"
+        link_html = ""
+        if url:
+            q_u = urllib.parse.quote(url, safe="")
+            link_html = f' &mdash; <a href="{html.escape(url)}">{html.escape(url)}</a> (<a href="/reader?url={q_u}">Reader</a>)'
+        credit_rows.append(
+            f'<tr class="{cls}"><td class="file-cell"><b>{html.escape(who)}</b>: {html.escape(what)}{link_html}</td></tr>'
+        )
+
+    body = f"""
+  <tr>
+    <td style="padding: 6px;">
+      <div class="notice-ok" style="margin-bottom: 8px;">
+        <b>Recommended Fresh Windows 98 SE Install Order:</b>
+        1) <b>NUSB 3.6e</b> (USB drives) &rarr;
+        2) <b>Windows Installer 2.0</b> &rarr;
+        3) <b>Unofficial Win98 SE SP 3.56</b> (reboot) &rarr;
+        4) <b>IE 6 SP1</b> &rarr;
+        5) <b>7-Zip 9.20</b>, <b>DAEMON Tools 3.47</b>, <b>DSClient (SMB)</b>, <b>TightVNC</b> &amp; <b>AIM 5.9</b>!
+        &nbsp;<i>(Looking for your own uploaded files? Visit <a href="/files/"><b>Files (UPLOAD)</b></a>.)</i>
+      </div>
+
+      {''.join(sections)}
+
+      <!-- Credits & Acknowledgements -->
+      <div class="group-panel">
+        <div class="card-title">Credits, Sources &amp; Open-Source Acknowledgements</div>
+        <div class="sunken" style="margin-top: 5px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0">
+            {''.join(credit_rows)}
+          </table>
+        </div>
+      </div>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "Retro Essentials Depot",
+        "depot",
+        body,
+        f"Bundled Essentials: {avail_count}/{len(items)} available",
+        f"Pack Size: {format_size(total_size)}",
+        host_display,
+        has_banner=has_banner,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 9. Public AIM Sign-Up & Client Download Hub (/aim)
+# ---------------------------------------------------------------------------
+def render_aim_hub_page(
+    cfg_data,
+    lan_ip,
+    host_display,
+    oscar_status,
+    sessions,
+    rooms,
+    aim_client_available,
+    aim_client_size,
+    has_banner,
+    msg=None,
+    err=None,
+):
+    ocfg = cfg_data["oscar"]
+    adv_host = (ocfg.get("advertised_host") or "").strip() or lan_ip
+    oscar_port = int(ocfg.get("oscar_port", 5190))
+    toc_port = int(ocfg.get("toc_port", 9898))
+    allow_signup = bool(ocfg.get("allow_self_signup", True))
+
+    if allow_signup and oscar_status["running"]:
+        signup_html = """
+          <form method="POST" action="/aim/signup" style="margin: 6px 0 0 0;">
+            <table width="100%" cellpadding="3" cellspacing="0" border="0">
+              <tr>
+                <td width="125"><b>Desired Screen Name:</b></td>
+                <td><input type="text" name="screen_name" size="22" maxlength="16" class="input98"> <span style="font-size:10px; color:#555;">(3-16 chars, letters/numbers)</span></td>
+              </tr>
+              <tr>
+                <td><b>Password:</b></td>
+                <td><input type="password" name="password" size="22" maxlength="16" class="input98"> <span style="font-size:10px; color:#555;">(4-16 chars for classic AIM)</span></td>
+              </tr>
+              <tr>
+                <td><b>Confirm Password:</b></td>
+                <td><input type="password" name="confirm_password" size="22" maxlength="16" class="input98"></td>
+              </tr>
+              <tr>
+                <td>&nbsp;</td>
+                <td><input type="submit" value="Create My AIM Account" class="btn98" style="font-weight:bold;"></td>
+              </tr>
+            </table>
+          </form>
+        """
+    elif not oscar_status["running"]:
+        signup_html = '<div class="notice-err" style="margin-top:6px;">AIM OSCAR Server is currently stopped. Ask the server admin to start it in AIM Admin.</div>'
+    else:
+        signup_html = '<div class="sunken" style="margin-top:6px; padding:10px; color:#555;"><i>Public self-registration is disabled by the administrator. Ask your LAN admin to create an account in <a href="/admin/aim">AIM Admin</a>.</i></div>'
+
+    if aim_client_available:
+        dl_aim_html = (
+            f'<a class="btn98" href="/depot/download/aim596089.exe"><b>Download AIM 5.9.6089 ({format_size(aim_client_size)})</b></a>&nbsp;'
+            '<a class="btn98" href="/aim/configure-aim.reg"><b>1-Click Configure-AIM-Server.reg</b></a>'
+        )
+    else:
+        dl_aim_html = (
+            '<span class="btn98" style="color:#808080;">AIM Installer Not Bundled</span>&nbsp;'
+            '<a class="btn98" href="/aim/configure-aim.reg"><b>1-Click Configure-AIM-Server.reg</b></a>'
+        )
+
+    online_html = (
+        ", ".join(f'<b>{html.escape(s.get("screen_name", ""))}</b>' for s in sessions)
+        if sessions
+        else '<i style="color:#808080;">Nobody online right now — sign in and be the first!</i>'
+    )
+    rooms_html = (
+        ", ".join(f'<b>{html.escape(r.get("name", ""))}</b> ({len(r.get("participants") or [])})' for r in rooms)
+        if rooms
+        else '<i style="color:#808080;">No public chat rooms yet.</i>'
+    )
+
+    body = f"""
+  <tr>
+    <td style="padding: 6px;">
+
+      <!-- Top Row: Sign-Up + Download & Setup side by side -->
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 8px;">
+        <tr>
+          <td width="49%" valign="top">
+            <div class="group-panel">
+              <div class="card-title"><img src="/icons/aim.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;1. Sign Up for a Free LAN AIM Account</div>
+              {signup_html}
+            </div>
+          </td>
+          <td width="2%">&nbsp;</td>
+          <td width="49%" valign="top">
+            <div class="group-panel">
+              <div class="card-title"><img src="/icons/exe.gif" width="14" height="14" border="0" align="absmiddle" alt="">&nbsp;2. Download &amp; Connect AIM (Win95 &ndash; Win11)</div>
+              <div style="padding: 8px 4px 4px 4px;">
+                <div><b>AIM 5.9.6089</b> works on Windows 95, 98, ME, 2000, XP, Vista, 7, 10 &amp; 11!</div>
+                <div style="margin: 8px 0;">{dl_aim_html}</div>
+                <div class="sunken" style="padding: 6px 8px;">
+                  <b>Quick Setup (3 Steps):</b><br>
+                  1. Install <code>aim596089.exe</code>.<br>
+                  2. Double-click <code>Configure-AIM-Server.reg</code> (or in AIM click <b>Setup &rarr; Connection</b>).<br>
+                  3. Set Host: <code><b>{html.escape(adv_host)}</b></code> &nbsp;|&nbsp; Port: <code><b>{oscar_port}</b></code> (TOC: <code>{toc_port}</code>) and sign in!
+                </div>
+              </div>
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <!-- Live Server Status, Who's Online, Public Rooms -->
+      <div class="group-panel">
+        <div class="card-title">Live AIM Server Status</div>
+        <table width="100%" cellpadding="4" cellspacing="0" border="0" class="sunken" style="margin-top: 5px;">
+          <tr class="row-a">
+            <td class="file-cell" width="140"><b>Server Status:</b></td>
+            <td class="file-cell">{_status_badge(oscar_status["running"])} &nbsp;|&nbsp; Host: <b>{html.escape(adv_host)}:{oscar_port}</b></td>
+          </tr>
+          <tr class="row-b">
+            <td class="file-cell"><b>Online Now ({len(sessions)}):</b></td>
+            <td class="file-cell">{online_html}</td>
+          </tr>
+          <tr class="row-a">
+            <td class="file-cell"><b>Public Chat Rooms:</b></td>
+            <td class="file-cell">{rooms_html}</td>
+          </tr>
+        </table>
+      </div>
+
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "AIM Sign-Up & Download",
+        "aim_hub",
+        body,
+        f"AIM Server: {adv_host}:{oscar_port}",
+        f"Online: {len(sessions)} | Rooms: {len(rooms)}",
+        host_display,
+        has_banner=has_banner,
+        msg=msg,
+        err=err,
+    )
+
 

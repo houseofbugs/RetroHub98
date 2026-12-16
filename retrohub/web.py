@@ -13,6 +13,7 @@ import urllib.parse
 
 from . import APP_NAME, __version__
 from .config import format_hub_url, get_primary_lan_ip
+from .depot import CREDITS_LIST, find_essential_file, get_available_essentials
 from .files import (
     CHUNK_SIZE,
     HIDDEN_FILES,
@@ -28,7 +29,9 @@ from .portal import PortalDataCache, RetroClipStore
 from .reader import fetch_reader_image, fetch_reader_page, search_web_ddg
 from .templates import (
     render_aim_admin_page,
+    render_aim_hub_page,
     render_clip_page,
+    render_depot_page,
     render_directory_page,
     render_hub_home,
     render_reader_page,
@@ -419,6 +422,72 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     pass
             return
 
+        # Retro Essentials Depot (/depot & /depot/download/<filename>)
+        if raw_path in ("/depot", "/depot/"):
+            items = get_available_essentials(self.server.cfg.essentials_dir)
+            page = render_depot_page(items, CREDITS_LIST, self._host_display(), self._has_banner())
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        if raw_path.startswith("/depot/download/"):
+            fname = raw_path[len("/depot/download/"):].strip("/")
+            fp, _ = find_essential_file(self.server.cfg.essentials_dir, fname)
+            if not fp:
+                self._send_error_page(404, "Not Found", "Requested Retro Essentials package is not available.")
+                return
+            self._serve_abs_file(fp, send_body=send_body)
+            return
+
+        # Public AIM Sign-Up & Client Download Hub (/aim & /aim/configure-aim.reg)
+        if raw_path in ("/aim", "/aim/"):
+            cfg_data = self.server.cfg.get_all()
+            oscar_status = self.server.services.oscar.get_status()
+            sessions, rooms = [], []
+            if oscar_status["running"]:
+                try:
+                    sessions = self.server.oscar_api.list_sessions().get("sessions") or []
+                    rooms = self.server.oscar_api.list_public_rooms()
+                except OscarAPIError:
+                    pass
+            aim_fp, _ = find_essential_file(self.server.cfg.essentials_dir, "aim596089.exe")
+            aim_avail = bool(aim_fp)
+            aim_size = os.path.getsize(aim_fp) if aim_fp else 0
+            page = render_aim_hub_page(
+                cfg_data=cfg_data,
+                lan_ip=get_primary_lan_ip(),
+                host_display=self._host_display(),
+                oscar_status=oscar_status,
+                sessions=sessions,
+                rooms=rooms,
+                aim_client_available=aim_avail,
+                aim_client_size=aim_size,
+                has_banner=self._has_banner(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        if raw_path == "/aim/configure-aim.reg":
+            ocfg = self.server.cfg.get_all()["oscar"]
+            adv_host = (ocfg.get("advertised_host") or "").strip() or self._host_display().split(":")[0]
+            oscar_port = int(ocfg.get("oscar_port", 5190))
+            port_hex = f"{oscar_port:08x}"
+            reg_text = (
+                "REGEDIT4\r\n\r\n"
+                "[HKEY_CURRENT_USER\\Software\\America Online\\AOL Instant Messenger (TM)\\CurrentVersion\\Login]\r\n"
+                f'"Login Server"="{adv_host}"\r\n'
+                f'"Login Port"=dword:{port_hex}\r\n'
+            ).encode("ascii")
+            self._send_bytes(
+                200,
+                "application/octet-stream",
+                reg_text,
+                {"Content-Disposition": 'attachment; filename="Configure-AIM-Server.reg"'},
+                send_body=send_body,
+            )
+            return
+
         # File downloads
         if raw_path.startswith("/download/"):
             self._serve_file_download(raw_path[len("/download/"):], send_body=send_body)
@@ -608,6 +677,12 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         if abs_path is None or not os.path.isfile(abs_path):
             self._send_error_page(404, "File Not Found", "That file no longer exists in UPLOAD.")
             return
+        self._serve_abs_file(abs_path, send_body=send_body)
+
+    def _serve_abs_file(self, abs_path, send_body=True):
+        if not os.path.isfile(abs_path):
+            self._send_error_page(404, "File Not Found", "Requested file not found.")
+            return
 
         try:
             file_size = os.path.getsize(abs_path)
@@ -719,6 +794,32 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             form = self._read_form_post()
             self.server.clips.delete_clip(form.get("id", ""))
             self._redirect_with_flash("/clip", msg="Deleted clip.")
+            return
+
+        # Public AIM Self-Signup (/aim/signup)
+        if raw_path == "/aim/signup":
+            ocfg = self.server.cfg.get_all()["oscar"]
+            if not ocfg.get("allow_self_signup", True):
+                self._redirect_with_flash("/aim", err="Public AIM self-registration is disabled by the admin.")
+                return
+            form = self._read_form_post()
+            sn = (form.get("screen_name") or "").strip()
+            pw = form.get("password") or ""
+            pw2 = form.get("confirm_password") or ""
+            if len(sn) < 3 or len(sn) > 16 or not re.match(r"^[A-Za-z][A-Za-z0-9 _-]{2,15}$", sn):
+                self._redirect_with_flash("/aim", err="Screen name must start with a letter and be 3-16 characters (letters/numbers/spaces).")
+                return
+            if len(pw) < 4 or len(pw) > 16:
+                self._redirect_with_flash("/aim", err="Password must be 4-16 characters for classic AIM compatibility.")
+                return
+            if pw != pw2:
+                self._redirect_with_flash("/aim", err="Passwords do not match.")
+                return
+            try:
+                self.server.oscar_api.create_user(sn, pw)
+                self._redirect_with_flash("/aim", msg=f"Account '{sn}' created! Download AIM 5.9 on the right and sign in.")
+            except OscarAPIError as exc:
+                self._redirect_with_flash("/aim", err=str(exc))
             return
 
         # Admin POST actions
@@ -873,6 +974,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     "webapi_enabled": form.get("webapi_enabled") == "1",
                     "webapi_port": int(form.get("webapi_port") or 8081),
                     "disable_auth": form.get("disable_auth") == "1",
+                    "allow_self_signup": form.get("allow_self_signup") == "1",
                     "auto_start": form.get("auto_start") == "1",
                 }
             except ValueError:

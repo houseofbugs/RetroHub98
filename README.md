@@ -103,3 +103,9 @@ py -3 retrohub98.py --headless
 - Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (MIT License) by Topi Talvitie.
 - Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (MIT License) by mk6i and contributors.
 - Bundled offline adblock domains compiled from **Peter Lowe's Ad and tracking server list** and **StevenBlack's Unified Hosts** (MIT License).
+- **Retro Essentials Depot Credits:**
+  - **Phil's Computer Lab** ([Windows Service Packs](https://www.philscomputerlab.com/windows-service-packs.html)) & **Gape / PROBLEMCHYLD** — Unofficial Windows 98 Second Edition Service Pack 3.56 (U98SESP3)
+  - **Maximus-Decim & Windows 98 Community** — Native USB Mass Storage Driver (NUSB 3.6e)
+  - **Igor Pavlov** — 7-Zip 9.20 (GNU LGPL)
+  - **TightVNC Group** — TightVNC 1.3.10 (GNU GPL)
+  - **DT Soft / America Online / Microsoft** — Archived classic redistributables (DAEMON Tools 3.47, AIM 5.9.6089, IE6 SP1 Offline, DSClient / SMBUpdate, Windows Installer 2.0)

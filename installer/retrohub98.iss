@@ -59,6 +59,8 @@ Source: "..\assets\blocklist.txt"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\vendor\open_oscar_server\*"; DestDir: "{app}\vendor\open_oscar_server"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Bundled Browservice (MIT)
 Source: "..\vendor\browservice\*"; DestDir: "{app}\vendor\browservice"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Bundled Retro Essentials Depot (9 core tools: AIM 5.9, 7-Zip, DAEMON Tools, TightVNC, NUSB, DSClient, Installer 2.0, IE6 SP1, U98SESP3)
+Source: "..\essentials\*"; DestDir: "{app}\essentials"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; Docs & Licenses
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

@@ -48,6 +48,7 @@ DEFAULT_CONFIG = {
         "icq_legacy_port": 4000,
         "disable_auth": False,
         "disable_multi_login_notif": True,
+        "allow_self_signup": True,
         "log_level": "info",
     },
     "ntp": {
@@ -135,6 +136,16 @@ def get_vendor_dir():
     return os.path.join(get_bundle_dir(), "vendor")
 
 
+def get_essentials_dir():
+    app_ess = os.path.join(get_app_dir(), "essentials")
+    if os.path.isdir(app_ess):
+        return app_ess
+    bundle_ess = os.path.join(get_bundle_dir(), "essentials")
+    if os.path.isdir(bundle_ess):
+        return bundle_ess
+    return os.path.join(get_data_dir(), "essentials")
+
+
 def get_lan_ips():
     ips = []
     try:
@@ -192,6 +203,7 @@ class ConfigStore:
         self.data_dir = get_data_dir()
         self.assets_dir = get_assets_dir()
         self.vendor_dir = get_vendor_dir()
+        self.essentials_dir = get_essentials_dir()
 
         self.state_dir = os.path.join(self.data_dir, "data")
         os.makedirs(self.state_dir, exist_ok=True)

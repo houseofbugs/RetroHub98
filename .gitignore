@@ -5,8 +5,9 @@ UPLOAD/*
 # Local runtime state & databases
 data/
 
-# Downloaded large third-party binaries (re-fetched via installer/fetch_vendor.ps1)
+# Downloaded large third-party binaries & bundled retro essentials
 vendor/
+essentials/
 
 # Build & installer outputs
 build/
