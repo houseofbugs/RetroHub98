@@ -349,7 +349,7 @@ def render_shell(
         ("aim_hub", "/aim", "AIM", "aim.gif"),
         ("clip", "/clip", "Clip", "clip.gif"),
         ("toolbox", "/toolbox", "Tools", "tool.gif"),
-        ("aim", "/admin/aim", "AIM Admin", "aim.gif"),
+        ("aim", "/admin/aim", "AIM Admin", "aim_admin.gif"),
         ("settings", "/admin/settings", "Settings", "shield.gif"),
     ]
     nav_cells = []
@@ -2392,7 +2392,7 @@ def render_aim_admin_page(
         <table width="100%" cellpadding="2" cellspacing="0" border="0">
           <tr>
             <td>
-              <img src="/icons/aim.gif" width="16" height="16" border="0" align="absmiddle" alt="">
+              <img src="/icons/aim_admin.gif" width="16" height="16" border="0" align="absmiddle" alt="">
               <b>Open OSCAR Server</b> (v{html.escape(str(ver_str))}) &nbsp;|&nbsp; {_status_badge(oscar_status["running"])}
               {f"&nbsp;|&nbsp; Uptime: {format_uptime(oscar_status['uptime_seconds'])}" if oscar_status["running"] else ""}
               &nbsp;|&nbsp; Connect AIM to <b>{html.escape(adv_host)}:{ocfg.get("oscar_port", 5190)}</b>
