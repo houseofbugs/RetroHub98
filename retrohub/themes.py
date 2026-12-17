@@ -403,6 +403,28 @@ a:hover {{
     {spec['navbar_border']}
     padding: 2px 4px;
 }}
+.sub-navbar {{
+    background-color: {spec['subhdr_bg']};
+    color: {spec['subhdr_fg']};
+    border-bottom: 1px solid {spec['subhdr_border']};
+    padding: 2px 6px;
+    font-size: 10px;
+}}
+.sub-navbar a {{
+    color: {spec['link']};
+    text-decoration: none;
+}}
+.sub-navbar a:hover {{
+    color: {spec['link_hover']};
+    text-decoration: underline;
+}}
+.sub-navbar-active {{
+    background-color: {spec['nav_act_bg']};
+    color: {spec['nav_act_fg']};
+    border: 1px solid {spec['subhdr_border']};
+    padding: 0px 4px;
+    font-weight: bold;
+}}
 .nav-btn {{
     background-color: {spec['nav_bg']};
     {spec['nav_border']}

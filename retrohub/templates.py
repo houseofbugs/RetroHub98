@@ -252,10 +252,8 @@ def render_shell(
         ("games", "/games", "Games", "game.gif"),
         ("files", "/files/", "Files", "folder.gif"),
         ("aim_hub", "/aim", "AIM", "aim.gif"),
-        ("clip", "/clip", "Clip", "clip.gif"),
+        ("wallpapers", "/wallpapers", "Wallpapers", "wallpaper.gif"),
         ("toolbox", "/toolbox", "Tools", "tool.gif"),
-        ("aim", "/admin/aim", "AIM Admin", "aim_admin.gif"),
-        ("settings", "/admin/settings", "Settings", "shield.gif"),
     ]
     nav_cells = []
     ascii_nav = theme_id in ("bbs", "warez")
@@ -272,6 +270,32 @@ def render_shell(
         + "".join(nav_cells)
         + '</tr></table>'
     )
+
+    def _sub_link(key, href, label, icon):
+        img = "" if ascii_nav else f'<img src="/icons/{icon}" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
+        if key == active_tab:
+            return f'<span class="sub-navbar-active">{img}{label}</span>'
+        return f'<a href="{href}">{img}<b>{label}</b></a>'
+
+    sub_left = " &nbsp;&middot;&nbsp; ".join([
+        _sub_link("clip", "/clip", "RetroClip", "clip.gif"),
+        _sub_link("vault", "/vault", "CD-Key Vault", "key.gif"),
+    ])
+    sub_right = " &nbsp;&middot;&nbsp; ".join([
+        _sub_link("aim", "/admin/aim", "AIM Admin", "aim_admin.gif"),
+        _sub_link("settings", "/admin/settings", "Settings", "shield.gif"),
+    ])
+    sub_nav_html = f"""
+  <tr>
+    <td class="sub-navbar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td><span class="muted-text">Utilities:</span>&nbsp;{sub_left}</td>
+          <td align="right"><span class="muted-text">Admin:</span>&nbsp;{sub_right}</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
 
     logo_cell = ""
     if has_banner:
@@ -417,12 +441,13 @@ def render_shell(
     </td>
   </tr>
 
-  <!-- Full-Width Navigation Toolbar -->
+  <!-- Full-Width Navigation Toolbar (Two-Tier Bar) -->
   <tr>
     <td class="nav-bar">
       {nav_html}
     </td>
   </tr>
+  {sub_nav_html}
 
   {marquee_html}
   {update_html}
@@ -790,6 +815,13 @@ def render_hub_home(
                       <span class="muted-text" style="font-size:10px;">{html.escape(ntp_status["note"])}</span>
                     </td>
                     <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/toolbox"><b>Tools &raquo;</b></a></td>
+                  </tr>
+                  <tr class="row-a">
+                    <td class="file-cell">
+                      <img src="/icons/wallpaper.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Wallpapers &amp; CD-Key Vault</b><br>
+                      <span class="muted-text" style="font-size:10px;">Win95/2000/XP desktop backgrounds (.BMP ready) &amp; freeware keys</span>
+                    </td>
+                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/wallpapers"><b>Wallpapers</b></a>&nbsp;<a class="btn98-sm" href="/vault"><b>Vault</b></a></td>
                   </tr>
                 </table>
               </div>
@@ -3746,11 +3778,19 @@ def render_games_page(
     platform_filter="all",
     view_mode="shelf",
     is_admin=False,
+    search_query="",
+    search_scope="all",
+    search_results=None,
+    search_err=None,
     msg=None,
     err=None,
 ):
     pf = (platform_filter or "all").lower()
     vm = "list" if (view_mode or "shelf").lower() == "list" else "shelf"
+    sq = (search_query or "").strip()
+    sc = (search_scope or "all").lower()
+    if sc not in ("all", "msdos", "win9x"):
+        sc = "all"
 
     def _fbtn(fid, label):
         cls = "btn98-active" if pf == fid else "btn98-sm"
@@ -3952,27 +3992,98 @@ def render_games_page(
             + '</table></div>'
         )
 
+    scope_opts = "".join(
+        f'<option value="{sid}"{" selected" if sc == sid else ""}>{lbl}</option>'
+        for sid, lbl in (("all", "All Retro PC"), ("msdos", "MS-DOS"), ("win9x", "Win95/98/XP"))
+    )
+
+    search_panel_html = ""
+    if sq:
+        if search_err:
+            search_panel_html = f'<div class="notice-err" style="margin-bottom:8px;">{html.escape(search_err)}</div>'
+        elif search_results:
+            sr_rows = []
+            for idx in range(0, len(search_results), 2):
+                pair = [search_results[idx], search_results[idx + 1] if idx + 1 < len(search_results) else None]
+                cells = []
+                for sr in pair:
+                    if sr is None:
+                        cells.append('<td width="50%">&nbsp;</td>')
+                        continue
+                    aid = html.escape(sr["archive_id"])
+                    yr_str = f" ({html.escape(sr['year'])})" if sr.get("year") else ""
+                    if sr.get("catalog_id"):
+                        act_btn = '<span class="tag-pill">In Vault</span>'
+                    else:
+                        act_btn = (
+                            '<form method="POST" action="/games/import" style="display:inline; margin:0;">'
+                            f'<input type="hidden" name="archive_url" value="{html.escape(sr["archive_url"])}">'
+                            f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                            f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                            '<input type="submit" value="Import &amp; Pull" class="btn98-primary"></form>'
+                        )
+                    cells.append(
+                        f'<td width="50%" valign="top" style="padding:3px;">'
+                        f'<div class="sunken" style="padding:5px;">'
+                        f'<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                        f'<td width="56" valign="top" style="padding-right:6px;">'
+                        f'<img src="/games/search-thumb/{aid}" width="48" height="48" border="1" alt="">'
+                        f'</td>'
+                        f'<td valign="top">'
+                        f'<div><b>{html.escape(sr["title"])}</b><span class="muted-text">{yr_str}</span></div>'
+                        f'<div style="margin:2px 0;"><span class="tag-pill">{html.escape(sr["platform_label"])}</span> '
+                        f'<span class="muted-text" style="font-size:10px;">{sr["downloads"]:,} downloads</span></div>'
+                        f'<div>{act_btn} <a class="btn98-sm" href="/go-web?url={urllib.parse.quote(sr["archive_url"], safe="")}" target="_blank">Preview on Archive.org</a></div>'
+                        f'</td></tr></table></div></td>'
+                    )
+                sr_rows.append(f'<tr>{"".join(cells)}</tr>')
+            search_panel_html = (
+                '<div class="group-panel" style="margin-bottom:8px;">'
+                '<div class="card-title">'
+                f'<img src="/icons/globe.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
+                f'Archive.org Search Results for &ldquo;{html.escape(sq)}&rdquo; ({len(search_results)}) '
+                f'&nbsp;<a href="/games?filter={html.escape(pf)}&amp;view={html.escape(vm)}" class="btn98-sm" style="float:right;">Clear Search</a>'
+                '</div>'
+                f'<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:4px;">{"".join(sr_rows)}</table>'
+                '</div>'
+            )
+        else:
+            search_panel_html = (
+                f'<div class="notice-ok" style="margin-bottom:8px;">No Archive.org results found for &ldquo;{html.escape(sq)}&rdquo;. '
+                f'<a href="/games?filter={html.escape(pf)}&amp;view={html.escape(vm)}">Clear Search</a></div>'
+            )
+
     body = f"""
   <tr>
     <td style="padding: 6px;">
       {status_banner}
       <div class="group-panel" style="margin-bottom: 8px;">
         <div class="card-title">
-          <img src="/icons/game.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Game Vault &mdash; Archive.org &amp; Local <code>games/</code>
+          <img src="/icons/game.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Game Vault &mdash; Archive.org Search, URL Import &amp; Local <code>games/</code>
         </div>
         <div style="padding: 6px 2px 2px 2px;">
+          <form method="GET" action="/games" style="margin: 0 0 6px 0;">
+            <input type="hidden" name="filter" value="{html.escape(pf)}">
+            <input type="hidden" name="view" value="{html.escape(vm)}">
+            <b>Search Archive.org:</b>&nbsp;
+            <input type="text" name="q" value="{html.escape(sq)}" placeholder="Search DOS &amp; Win9x games (e.g. SimCity, Duke)..." size="34" class="input98">&nbsp;
+            <select name="scope" class="input98">{scope_opts}</select>&nbsp;
+            <input type="submit" value="Search Archive.org" class="btn98-primary">
+          </form>
           <form method="POST" action="/games/import" style="margin: 0 0 4px 0;">
             <input type="hidden" name="filter" value="{html.escape(pf)}">
             <input type="hidden" name="view" value="{html.escape(vm)}">
-            <b>Add Game from Archive.org URL:</b>&nbsp;
-            <input type="text" name="archive_url" placeholder="https://archive.org/details/..." size="42" class="input98">&nbsp;
-            <input type="submit" value="Import &amp; Pull" class="btn98-primary">
+            <b>Or Import Archive.org URL:</b>&nbsp;
+            <input type="text" name="archive_url" placeholder="https://archive.org/details/..." size="38" class="input98">&nbsp;
+            <input type="submit" value="Import &amp; Pull" class="btn98">
           </form>
           <div class="muted-text" style="font-size:10px;">
-            Any LAN PC can pull Archive.org games or import URLs (Admin login required to delete). Drop local <code>.zip</code> / <code>.iso</code> files directly in <code>{html.escape(games_dir)}</code> to auto-list them.
+            Any LAN PC can search/pull Archive.org games (Admin login required to delete). Drop local <code>.zip</code> / <code>.iso</code> files directly in <code>{html.escape(games_dir)}</code> to auto-list them.
           </div>
         </div>
       </div>
+
+      {search_panel_html}
 
       <div class="group-panel">
         <table width="100%" cellpadding="2" cellspacing="0" border="0" style="margin-bottom: 5px;">
@@ -4004,6 +4115,295 @@ def render_games_page(
         msg=msg,
         err=err,
     )
+
+
+# ---------------------------------------------------------------------------
+# 11. Retro Wallpaper Gallery (/wallpapers)
+# ---------------------------------------------------------------------------
+def render_wallpapers_page(
+    wallpapers,
+    counts,
+    wall_status,
+    wallpapers_dir,
+    host_display,
+    has_banner,
+    os_filter="all",
+    is_admin=False,
+    msg=None,
+    err=None,
+):
+    wf = (os_filter or "all").lower()
+
+    def _wbtn(fid, label):
+        cls = "btn98-active" if wf == fid else "btn98-sm"
+        return f'<a class="{cls}" href="/wallpapers?filter={fid}">{label}</a>'
+
+    active = wall_status.get("active")
+    q_cnt = int(wall_status.get("queue_count") or 0)
+    completed = wall_status.get("completed") or []
+    failed = wall_status.get("failed") or []
+    busy = bool(wall_status.get("busy"))
+
+    status_banner = ""
+    if active or q_cnt or completed or failed:
+        parts = []
+        if active:
+            parts.append(f'<b>Downloading Wallpaper:</b> {html.escape(active.get("title", ""))} ({q_cnt} remaining in queue)')
+        elif q_cnt:
+            parts.append(f'<b>Queued:</b> {q_cnt} wallpaper(s)')
+        if completed:
+            parts.append(f'<div class="badge-on">Ready: {html.escape(", ".join(completed[-6:]))}</div>')
+        for fl in failed[-2:]:
+            parts.append(f'<div class="badge-off">Failed ({html.escape(fl.get("title", ""))}): {html.escape(fl.get("error", ""))}</div>')
+        ctrl = f'<a class="btn98-sm" href="/wallpapers?filter={html.escape(wf)}">Refresh</a>'
+        if busy:
+            ctrl += (
+                '&nbsp;<form method="POST" action="/wallpapers/cancel" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="filter" value="{html.escape(wf)}">'
+                '<input type="submit" value="Cancel" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
+            )
+        meta_ref = '<meta http-equiv="refresh" content="3">' if busy else ""
+        status_banner = f'<div class="notice-ok" style="margin-bottom:8px;">{"".join(parts)}<div style="margin-top:4px;">{ctrl}</div></div>'
+    else:
+        meta_ref = ""
+
+    cards_rows = []
+    for idx in range(0, len(wallpapers), 3):
+        trio = [wallpapers[idx + k] if idx + k < len(wallpapers) else None for k in range(3)]
+        cells = []
+        for w in trio:
+            if w is None:
+                cells.append('<td width="33%">&nbsp;</td>')
+                continue
+            wid = html.escape(w["id"])
+            act_html = []
+            if w.get("is_active"):
+                act_html.append('<span class="tag-pill">Downloading...</span>')
+            elif w.get("queued"):
+                act_html.append('<span class="tag-pill">Queued</span>')
+            elif w.get("installed"):
+                act_html.append(f'<a class="btn98-primary" href="/wallpapers/view/{wid}" target="_blank">View Full</a>')
+                act_html.append(f'<a class="btn98-sm" href="/wallpapers/download-bmp/{wid}">Download .BMP</a>')
+            else:
+                act_html.append(
+                    '<form method="POST" action="/wallpapers/pull" style="display:inline; margin:0;">'
+                    f'<input type="hidden" name="wallpaper_id" value="{wid}">'
+                    f'<input type="hidden" name="filter" value="{html.escape(wf)}">'
+                    '<input type="submit" value="Pull from Archive.org" class="btn98-primary"></form>'
+                )
+
+            if w.get("installed") and w.get("kind") in ("archive", "local"):
+                rm_lbl = "Remove" if is_admin else "Remove (Admin)"
+                act_html.append(
+                    '<form method="POST" action="/admin/wallpapers/remove" style="display:inline; margin:0;">'
+                    f'<input type="hidden" name="wallpaper_id" value="{wid}">'
+                    f'<input type="hidden" name="filter" value="{html.escape(wf)}">'
+                    f'<input type="submit" value="{rm_lbl}" class="btn98-danger" style="font-size:10px; padding:1px 4px;"></form>'
+                )
+
+            cells.append(
+                f'<td width="33%" valign="top" style="padding:3px;">'
+                f'<div class="sunken" style="padding:5px; text-align:center;">'
+                f'<img src="/wallpapers/thumb/{wid}" width="160" height="120" border="1" alt="{html.escape(w["title"])}"><br>'
+                f'<div style="margin-top:4px;"><b>{html.escape(w["title"])}</b></div>'
+                f'<div style="margin:2px 0;"><span class="tag-pill">{html.escape(w.get("os_label", "Retro"))}</span> '
+                f'<span class="tag-pill">{html.escape(w.get("resolution", ""))}</span></div>'
+                f'<div style="margin-top:4px;">{" ".join(act_html)}</div>'
+                f'</div></td>'
+            )
+        cards_rows.append(f'<tr>{"".join(cells)}</tr>')
+
+    gallery_html = (
+        f'<table width="100%" cellpadding="0" cellspacing="0" border="0">{"".join(cards_rows)}</table>'
+        if cards_rows
+        else '<div class="sunken muted-text" style="padding:12px; text-align:center;"><i>No wallpapers match this filter.</i></div>'
+    )
+
+    body = f"""
+  <tr>
+    <td style="padding: 6px;">
+      {status_banner}
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title">
+          <img src="/icons/wallpaper.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Wallpaper Gallery &mdash; Win95 / Win2000 / WinXP Classics
+        </div>
+        <div style="padding: 6px 2px 2px 2px;">
+          <table width="100%" cellpadding="2" cellspacing="0" border="0">
+            <tr>
+              <td>
+                <form method="POST" action="/wallpapers/pull-all" style="display:inline; margin:0;">
+                  <input type="hidden" name="filter" value="{html.escape(wf)}">
+                  <input type="submit" value="Pull All 24 Classic Wallpapers (Archive.org)" class="btn98-primary">
+                </form>
+              </td>
+              <td align="right">
+                <form method="POST" action="/wallpapers/upload" enctype="multipart/form-data" style="display:inline; margin:0;">
+                  <input type="hidden" name="filter" value="{html.escape(wf)}">
+                  <b>Upload:</b> <input type="file" name="wallpaper_file" accept=".bmp,.jpg,.jpeg,.png,.gif" class="input98" size="16">
+                  <input type="submit" value="Upload" class="btn98">
+                </form>
+              </td>
+            </tr>
+          </table>
+          <div class="muted-text" style="font-size:10px; margin-top:4px;">
+            <b>Win98 Tip:</b> Click <b>View Full</b> and right-click &rarr; <i>Set as Wallpaper</i>, or click <b>Download .BMP</b> for stock Windows 95/98 without Active Desktop! Folder: <code>{html.escape(wallpapers_dir)}</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="group-panel">
+        <div style="margin-bottom: 5px;">
+          {_wbtn("all", f"All ({counts.get('all', 0)})")}
+          {_wbtn("builtin", f"Built-In BMP ({counts.get('builtin', 0)})")}
+          {_wbtn("win9x", f"Win95 / 2000 ({counts.get('win9x', 0)})")}
+          {_wbtn("winxp", f"WinXP ({counts.get('winxp', 0)})")}
+          {_wbtn("ready", f"Ready on LAN ({counts.get('ready', 0)})")}
+        </div>
+        {gallery_html}
+      </div>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "Retro Wallpaper Gallery",
+        "wallpapers",
+        body,
+        f"Wallpapers Ready: {counts.get('ready', 0)} / {counts.get('all', 0)}",
+        f"Filter: {wf.upper()}",
+        host_display,
+        has_banner=has_banner,
+        msg=msg,
+        err=err,
+        extra_head=meta_ref,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 12. CD-Key & Cheat-Sheet Vault (/vault)
+# ---------------------------------------------------------------------------
+def render_vault_page(
+    entries,
+    counts,
+    categories,
+    host_display,
+    has_banner,
+    active_category="all",
+    query="",
+    is_admin=False,
+    msg=None,
+    err=None,
+):
+    cat = active_category or "all"
+    q = (query or "").strip()
+
+    def _cbtn(cid, label):
+        cls = "btn98-active" if cat == cid else "btn98-sm"
+        href = f"/vault?cat={urllib.parse.quote(cid, safe='')}" + (f"&q={urllib.parse.quote(q, safe='')}" if q else "")
+        return f'<a class="{cls}" href="{href}">{html.escape(label)}</a>'
+
+    cat_btns = [_cbtn("all", f"All ({counts.get('all', 0)})")]
+    for cname in categories:
+        cat_btns.append(_cbtn(cname, f"{cname} ({counts.get(cname, 0)})"))
+
+    rows_html = []
+    for idx, it in enumerate(entries):
+        cls = "row-a" if idx % 2 == 0 else "row-b"
+        eid = html.escape(it.get("id", ""))
+        rm_cell = ""
+        if is_admin:
+            rm_cell = (
+                '<form method="POST" action="/admin/vault/delete" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="entry_id" value="{eid}">'
+                '<input type="submit" value="Delete" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
+            )
+        rows_html.append(
+            f'<tr class="{cls}">'
+            f'<td class="file-cell" valign="top" width="120" nowrap><span class="tag-pill">{html.escape(it.get("category", ""))}</span></td>'
+            f'<td class="file-cell" valign="top"><b>{html.escape(it.get("title", ""))}</b>'
+            f'{("<br><span class=\'muted-text\' style=\'font-size:10px;\'>" + html.escape(it["notes"]) + "</span>") if it.get("notes") else ""}</td>'
+            f'<td class="file-cell" valign="top"><pre style="margin:0; font-family:\'Courier New\',monospace; font-size:11px; white-space:pre-wrap;"><b>{html.escape(it.get("secret_value", ""))}</b></pre></td>'
+            f'<td class="file-cell" align="right" valign="top" nowrap>{rm_cell or "&nbsp;"}</td>'
+            f'</tr>'
+        )
+    if not rows_html:
+        rows_html.append('<tr><td colspan="4" class="file-cell" align="center"><i>No keys or cheat-sheets match this filter.</i></td></tr>')
+
+    if is_admin:
+        cat_opts = "".join(f'<option value="{html.escape(c)}">{html.escape(c)}</option>' for c in ("My Keys",) + tuple(c for c in categories if c != "My Keys"))
+        admin_panel_html = f"""
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title"><img src="/icons/key.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Add CD Key or Hardware Cheat-Sheet (Admin)</div>
+        <form method="POST" action="/admin/vault/add" style="margin: 6px 0 2px 0;">
+          <table width="100%" cellpadding="3" cellspacing="0" border="0">
+            <tr>
+              <td width="110"><b>Category:</b></td>
+              <td><select name="category" class="input98">{cat_opts}</select> &nbsp;<b>Title:</b> <input type="text" name="title" placeholder="e.g. Windows 98 SE OEM Key" size="34" class="input98"></td>
+            </tr>
+            <tr>
+              <td valign="top"><b>Key / Value:</b></td>
+              <td><textarea name="secret_value" rows="2" class="input98" style="width:96%; font-family:'Courier New',monospace;" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"></textarea></td>
+            </tr>
+            <tr>
+              <td><b>Notes (opt):</b></td>
+              <td>
+                <input type="text" name="notes" size="46" class="input98" placeholder="Disc label, Sound Blaster IRQ, etc.">
+                <input type="submit" value="Save to Vault" class="btn98-primary">
+              </td>
+            </tr>
+          </table>
+        </form>
+      </div>"""
+    else:
+        admin_panel_html = (
+            '<div class="notice-ok" style="margin-bottom:8px;">'
+            '<b>Read-Only Mode:</b> Anyone on the LAN can view and copy keys. '
+            '<a href="/admin/login?next=%2Fvault"><b>Log in as Admin &raquo;</b></a> to add, edit, or delete your personal CD keys.'
+            '</div>'
+        )
+
+    body = f"""
+  <tr>
+    <td style="padding: 6px;">
+      {admin_panel_html}
+      <div class="group-panel">
+        <div class="card-title">
+          <img src="/icons/key.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;CD-Key &amp; Retro Cheat-Sheet Vault
+        </div>
+        <table width="100%" cellpadding="2" cellspacing="0" border="0" style="margin: 5px 0;">
+          <tr>
+            <td>{" ".join(cat_btns)}</td>
+            <td align="right" nowrap>
+              <form method="GET" action="/vault" style="display:inline; margin:0;">
+                <input type="hidden" name="cat" value="{html.escape(cat)}">
+                <input type="text" name="q" value="{html.escape(q)}" size="16" class="input98" placeholder="Filter...">
+                <input type="submit" value="Go" class="btn98-sm">
+              </form>&nbsp;
+              <a class="btn98-sm" href="/vault/export.txt"><b>Download .txt</b></a>
+            </td>
+          </tr>
+        </table>
+        <div class="sunken">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr><th class="col-hdr">Category</th><th class="col-hdr">Title &amp; Notes</th><th class="col-hdr">Key / Command</th><th class="col-hdr">&nbsp;</th></tr>
+            {"".join(rows_html)}
+          </table>
+        </div>
+      </div>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "CD-Key & Cheat-Sheet Vault",
+        "vault",
+        body,
+        f"Vault Entries: {counts.get('all', 0)}",
+        f"Category: {cat}",
+        host_display,
+        has_banner=has_banner,
+        msg=msg,
+        err=err,
+    )
+
 
 
 

@@ -395,6 +395,7 @@ class ConfigStore:
             os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
             os.makedirs(self.get_downloaded_essentials_dir(), exist_ok=True)
             os.makedirs(self.get_games_dir(), exist_ok=True)
+            os.makedirs(self.get_wallpapers_dir(), exist_ok=True)
 
     def save(self):
         with self._lock:
@@ -422,6 +423,7 @@ class ConfigStore:
             os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
             os.makedirs(self.get_downloaded_essentials_dir(), exist_ok=True)
             os.makedirs(self.get_games_dir(), exist_ok=True)
+            os.makedirs(self.get_wallpapers_dir(), exist_ok=True)
 
     def get_all(self):
         with self._lock:
@@ -455,6 +457,10 @@ class ConfigStore:
     def get_games_dir(self):
         """Writable directory for cached/local Retro Game Vault files."""
         return os.path.join(self.data_dir, "games")
+
+    def get_wallpapers_dir(self):
+        """Writable directory for Retro Wallpaper Gallery files."""
+        return os.path.join(self.data_dir, "wallpapers")
 
     def get_essentials_dirs(self):
         """Ordered search list: writable downloaded packs first, then bundled core essentials."""

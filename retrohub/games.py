@@ -386,7 +386,8 @@ class GameLibraryManager:
         self._cancel_current = threading.Event()
         self._completed = []
         self._failed = []
-        self._thumb_failures = {}  # game_id -> timestamp
+        self._thumb_failures = {}  # key -> timestamp
+        self._search_cache = {}    # (scope, query_low) -> (ts, results)
         self.reload_catalog()
 
     def reload_catalog(self):
@@ -759,16 +760,13 @@ class GameLibraryManager:
         self.enqueue_game(gid)
         return True, f"Imported '{entry['title']}' from Archive.org and queued download!"
 
-    def get_thumbnail(self, game_id):
-        g = self._find_game(game_id)
-        if not g or not g.get("archive_id"):
-            return None
-        safe_id = sanitize_filename(game_id)
-        if not safe_id:
+    def _fetch_archive_thumb(self, cache_key, aid):
+        safe_key = sanitize_filename(cache_key)
+        if not safe_key or not aid or not _SAFE_ID_RE.match(aid):
             return None
         thumbs_dir = self._thumbs_dir()
         for ext, ctype in ((".jpg", "image/jpeg"), (".png", "image/png"), (".gif", "image/gif")):
-            p = os.path.join(thumbs_dir, safe_id + ext)
+            p = os.path.join(thumbs_dir, safe_key + ext)
             if os.path.isfile(p):
                 try:
                     with open(p, "rb") as f:
@@ -778,11 +776,10 @@ class GameLibraryManager:
 
         now = time.time()
         with self._lock:
-            last_fail = self._thumb_failures.get(game_id, 0.0)
+            last_fail = self._thumb_failures.get(cache_key, 0.0)
             if now - last_fail < 120.0:
                 return None
 
-        aid = g["archive_id"]
         thumb_url = f"https://archive.org/download/{urllib.parse.quote(aid, safe='')}/__ia_thumb.jpg"
         req = urllib.request.Request(thumb_url, headers={"User-Agent": f"RetroHub98/{__version__}"})
         try:
@@ -794,7 +791,7 @@ class GameLibraryManager:
                 if not data or len(data) > 512 * 1024:
                     raise ValueError("Thumb invalid size")
                 ext = ".png" if ctype == "image/png" else (".gif" if ctype == "image/gif" else ".jpg")
-                dst = os.path.join(thumbs_dir, safe_id + ext)
+                dst = os.path.join(thumbs_dir, safe_key + ext)
                 tmp = dst + ".tmp"
                 with open(tmp, "wb") as f:
                     f.write(data)
@@ -802,8 +799,103 @@ class GameLibraryManager:
                 return ("image/jpeg" if ctype == "image/jpg" else ctype), data
         except Exception:
             with self._lock:
-                self._thumb_failures[game_id] = time.time()
+                self._thumb_failures[cache_key] = time.time()
             return None
+
+    def get_thumbnail(self, game_id):
+        g = self._find_game(game_id)
+        if not g or not g.get("archive_id"):
+            return None
+        return self._fetch_archive_thumb(game_id, g["archive_id"])
+
+    def get_archive_thumb(self, archive_id):
+        aid = (archive_id or "").strip()
+        if not _SAFE_ID_RE.match(aid):
+            return None
+        return self._fetch_archive_thumb("ia-" + aid, aid)
+
+    def search_archive(self, query, scope="all", limit=12):
+        q_clean = re.sub(r'["()\\:*?\[\]{}]', " ", (query or "").strip())
+        q_clean = re.sub(r"\s+", " ", q_clean).strip()
+        if not q_clean:
+            return [], None
+        sc = (scope or "all").lower()
+        if sc not in ("all", "msdos", "win9x"):
+            sc = "all"
+
+        now = time.time()
+        cache_key = (sc, q_clean.lower())
+        with self._lock:
+            cached = self._search_cache.get(cache_key)
+            if cached and (now - cached[0]) < 300.0:
+                existing_aids = {(g.get("archive_id") or "").lower(): g["id"] for g in self._all_catalog_entries()}
+                out = []
+                for row in cached[1]:
+                    r = dict(row)
+                    r["catalog_id"] = existing_aids.get(r["archive_id"].lower(), "")
+                    out.append(r)
+                return out, None
+
+        if sc == "msdos":
+            coll_expr = "collection:(softwarelibrary_msdos_games)"
+        elif sc == "win9x":
+            coll_expr = "collection:(classicpcgames)"
+        else:
+            coll_expr = "collection:(softwarelibrary_msdos_games OR classicpcgames)"
+
+        terms = [t for t in q_clean.split(" ") if t]
+        title_expr = " ".join(terms[:6])
+        full_q = f"({title_expr}) AND {coll_expr}"
+        params = urllib.parse.urlencode(
+            {
+                "q": full_q,
+                "fl[]": ["identifier", "title", "date", "downloads", "collection"],
+                "sort[]": "downloads desc",
+                "rows": max(4, min(24, int(limit))),
+                "page": 1,
+                "output": "json",
+            },
+            doseq=True,
+        )
+        url = "https://archive.org/advancedsearch.php?" + params
+        req = urllib.request.Request(url, headers={"User-Agent": f"RetroHub98/{__version__}"})
+        try:
+            with urllib.request.urlopen(req, timeout=12, context=create_compat_ssl_context()) as resp:
+                data = json.loads(resp.read(1024 * 1024).decode("utf-8", errors="replace"))
+        except Exception as exc:
+            return [], f"Archive.org search unavailable: {exc}"
+
+        docs = (data.get("response") or {}).get("docs") or []
+        existing_aids = {(g.get("archive_id") or "").lower(): g["id"] for g in self._all_catalog_entries()}
+        results = []
+        for doc in docs:
+            aid = str(doc.get("identifier") or "").strip()
+            if not _SAFE_ID_RE.match(aid):
+                continue
+            title = doc.get("title") or aid
+            if isinstance(title, list):
+                title = title[0] if title else aid
+            raw_date = doc.get("date") or ""
+            ym = re.search(r"(19\d\d|20\d\d)", str(raw_date))
+            colls = doc.get("collection") or []
+            if isinstance(colls, str):
+                colls = [colls]
+            is_dos = "softwarelibrary_msdos_games" in colls or aid.lower().startswith("msdos_")
+            results.append({
+                "archive_id": aid,
+                "title": str(title).strip()[:96],
+                "year": ym.group(1) if ym else "",
+                "downloads": int(doc.get("downloads") or 0),
+                "platform_label": "MS-DOS" if is_dos else "Win95/98/PC",
+                "archive_url": f"https://archive.org/details/{urllib.parse.quote(aid, safe='')}",
+                "catalog_id": existing_aids.get(aid.lower(), ""),
+            })
+
+        with self._lock:
+            if len(self._search_cache) > 40:
+                self._search_cache.clear()
+            self._search_cache[cache_key] = (time.time(), [dict(r) for r in results])
+        return results, None
 
     def find_game_file(self, game_id, filename):
         gdir = self._game_folder(game_id)

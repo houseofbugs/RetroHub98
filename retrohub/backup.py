@@ -19,6 +19,7 @@ ALLOWED_BACKUP_ENTRIES = frozenset({
     "clips.json",
     "counter.json",
     "games_catalog.json",
+    "vault.json",
     "oscar/oscar.sqlite",
 })
 MAX_BACKUP_BYTES = 64 * 1024 * 1024  # 64 MB safety cap
@@ -140,6 +141,7 @@ def create_backup_zip(config_store):
     clips_path = os.path.join(config_store.state_dir, "clips.json")
     counter_path = os.path.join(config_store.state_dir, "counter.json")
     games_cat_path = os.path.join(config_store.state_dir, "games_catalog.json")
+    vault_path = os.path.join(config_store.state_dir, "vault.json")
     oscar_db_path = os.path.join(config_store.get_oscar_data_dir(), "oscar.sqlite")
 
     oscar_bytes, user_count = _snapshot_sqlite_bytes(oscar_db_path)
@@ -153,6 +155,7 @@ def create_backup_zip(config_store):
             ("clips.json", clips_path),
             ("counter.json", counter_path),
             ("games_catalog.json", games_cat_path),
+            ("vault.json", vault_path),
         ):
             if os.path.isfile(extra_path):
                 try:
@@ -190,6 +193,7 @@ def restore_backup_zip(
     adapt_new_pc=True,
     visitor_counter=None,
     game_library=None,
+    vault_store=None,
 ):
     """Validate and restore a RetroHub 98 backup ZIP safely, reloading live services."""
     if not zip_bytes:
@@ -267,6 +271,16 @@ def restore_backup_zip(
         if not isinstance(parsed_gc, list):
             raise ValueError("games_catalog.json inside backup must be a JSON list.")
         restored_games_cat = extracted["games_catalog.json"]
+
+    restored_vault = None
+    if "vault.json" in extracted:
+        try:
+            parsed_v = json.loads(extracted["vault.json"].decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Invalid vault.json inside backup: {exc}")
+        if not isinstance(parsed_v, list):
+            raise ValueError("vault.json inside backup must be a JSON list.")
+        restored_vault = extracted["vault.json"]
 
     oscar_bytes = extracted.get("oscar/oscar.sqlite")
     aim_user_count = 0
@@ -355,6 +369,16 @@ def restore_backup_zip(
         if game_library is not None:
             game_library.reload_catalog()
         summary_parts.append("Custom Game Catalog")
+
+    if restored_vault is not None:
+        vt_path = os.path.join(config_store.state_dir, "vault.json")
+        tmp_vt = vt_path + ".tmp"
+        with open(tmp_vt, "wb") as f:
+            f.write(restored_vault)
+        os.replace(tmp_vt, vt_path)
+        if vault_store is not None:
+            vault_store.reload()
+        summary_parts.append("CD-Key Vault")
 
     # 4. Refresh live caches & AdBlock rules
     portal_cache.invalidate_news()

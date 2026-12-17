@@ -85,6 +85,8 @@ from .templates import (
     render_settings_page,
     render_toolbox_page,
     render_update_progress_page,
+    render_vault_page,
+    render_wallpapers_page,
     set_render_context,
 )
 from .themes import (
@@ -95,6 +97,8 @@ from .themes import (
     normalize_theme_id,
 )
 from .updater import validate_update_url
+from .vault import VAULT_CATEGORIES, VaultStore
+from .wallpapers import WallpaperManager
 
 _POST_FORM_RE = re.compile(rb'(<form\b[^>]*\bmethod=["\']?POST["\']?[^>]*>)', re.IGNORECASE)
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.\-]{1,253}(?::\d{1,5})?$")
@@ -127,6 +131,8 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.clips = RetroClipStore(config_store)
         self.packs = EssentialsPackManager(config_store)
         self.games = GameLibraryManager(config_store)
+        self.wallpapers = WallpaperManager(config_store)
+        self.vault = VaultStore(config_store)
         self.visitor_counter = VisitorCounter(config_store)
         self.url_fetcher = UrlFetchManager(config_store)
         self._auth_lock = threading.Lock()
@@ -413,7 +419,11 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
     def _safe_admin_next(self, nxt):
         nxt = (nxt or "").strip()
         if (
-            (nxt.startswith("/admin") or nxt == "/games" or nxt.startswith("/games?"))
+            (
+                nxt.startswith("/admin")
+                or nxt in ("/games", "/wallpapers", "/vault")
+                or nxt.startswith(("/games?", "/wallpapers?", "/vault?"))
+            )
             and not nxt.startswith("//")
             and not nxt.startswith("/admin/login")
             and not nxt.startswith("/admin/logout")
@@ -429,7 +439,14 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_redirect(target)
         else:
             self.close_connection = True
-            nxt = "/games" if self.path.startswith("/admin/games") else "/admin/settings"
+            if self.path.startswith("/admin/games"):
+                nxt = "/games"
+            elif self.path.startswith("/admin/wallpapers"):
+                nxt = "/wallpapers"
+            elif self.path.startswith("/admin/vault"):
+                nxt = "/vault"
+            else:
+                nxt = "/admin/settings"
             q_next = urllib.parse.quote(nxt, safe="")
             q_err = urllib.parse.quote("Please log in to continue.")
             self._send_redirect(f"/admin/login?next={q_next}&err={q_err}", {"Connection": "close"})
@@ -862,6 +879,9 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             vm = (query.get("view", ["shelf"])[0] or "shelf").lower()
             if vm not in ("shelf", "list"):
                 vm = "shelf"
+            sq = (query.get("q", [""])[0] or "").strip()
+            sc = (query.get("scope", ["all"])[0] or "all").lower()
+            search_results, search_err = (self.server.games.search_archive(sq, scope=sc) if sq else (None, None))
             games_list, counts = self.server.games.list_games(platform_filter=pf)
             sess_tok = self._get_admin_cookie()
             is_admin = self.server.validate_admin_session(sess_tok)
@@ -875,6 +895,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 platform_filter=pf,
                 view_mode=vm,
                 is_admin=is_admin,
+                search_query=sq,
+                search_scope=sc,
+                search_results=search_results,
+                search_err=search_err,
                 msg=msg,
                 err=err,
             )
@@ -887,6 +911,17 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
                 send_body=send_body,
             )
+            return
+
+        if raw_path.startswith("/games/search-thumb/"):
+            aid = raw_path[len("/games/search-thumb/"):].strip("/")
+            res = self.server.games.get_archive_thumb(aid)
+            if res:
+                ctype, data = res
+                self._send_static_cached(ctype, data, _make_etag(data), send_body=send_body)
+                return
+            data, etag = self.server._static_cache["icons"]["game.gif"]
+            self._send_static_cached("image/gif", data, etag, send_body=send_body)
             return
 
         if raw_path == "/games/status":
@@ -946,6 +981,121 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_error_page(404, "Not Found", "Requested game file is not cached on disk.")
                 return
             self._serve_abs_file(fp, send_body=send_body)
+            return
+
+        # Retro Wallpaper Gallery (/wallpapers)
+        if raw_path in ("/wallpapers", "/wallpapers/"):
+            self._prepare_render_context(increment=True, send_body=send_body)
+            wf = (query.get("filter", ["all"])[0] or "all").lower()
+            if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
+                wf = "all"
+            w_items, w_counts = self.server.wallpapers.list_wallpapers(os_filter=wf)
+            sess_tok = self._get_admin_cookie()
+            is_admin = self.server.validate_admin_session(sess_tok)
+            page = render_wallpapers_page(
+                wallpapers=w_items,
+                counts=w_counts,
+                wall_status=self.server.wallpapers.get_status(),
+                wallpapers_dir=self.server.cfg.get_wallpapers_dir(),
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                os_filter=wf,
+                is_admin=is_admin,
+                msg=msg,
+                err=err,
+            )
+            if is_admin:
+                page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path.startswith("/wallpapers/thumb/"):
+            wid = raw_path[len("/wallpapers/thumb/"):].strip("/")
+            res = self.server.wallpapers.get_thumbnail(wid)
+            if res:
+                ctype, data = res
+                self._send_static_cached(ctype, data, _make_etag(data), send_body=send_body)
+                return
+            data, etag = self.server._static_cache["icons"]["wallpaper.gif"]
+            self._send_static_cached("image/gif", data, etag, send_body=send_body)
+            return
+
+        if raw_path.startswith("/wallpapers/view/"):
+            wid = raw_path[len("/wallpapers/view/"):].strip("/")
+            info = self.server.wallpapers.get_raw_image(wid)
+            if not info:
+                self._send_error_page(404, "Not Found", "Wallpaper is not cached yet — pull it first.")
+                return
+            ctype, fp, _ = info
+            try:
+                with open(fp, "rb") as f:
+                    data = f.read()
+                self._send_static_cached(ctype, data, _make_etag(data), send_body=send_body)
+            except OSError:
+                self._send_error_page(500, "Read Error", "Unable to read wallpaper file.")
+            return
+
+        if raw_path.startswith("/wallpapers/download-bmp/"):
+            wid = raw_path[len("/wallpapers/download-bmp/"):].strip("/")
+            bmp_bytes, bmp_name = self.server.wallpapers.get_bmp_bytes(wid)
+            if not bmp_bytes:
+                self._send_error_page(404, "Not Found", "Wallpaper is not cached yet — pull it first.")
+                return
+            self._send_bytes(
+                200,
+                "image/bmp",
+                bmp_bytes,
+                {"Content-Disposition": f'attachment; filename="{ascii_safe_header_filename(bmp_name)}"'},
+                send_body=send_body,
+            )
+            return
+
+        # CD-Key & Cheat-Sheet Vault (/vault)
+        if raw_path in ("/vault", "/vault/"):
+            self._prepare_render_context(increment=True, send_body=send_body)
+            vcat = (query.get("cat", ["all"])[0] or "all").strip()
+            vq = (query.get("q", [""])[0] or "").strip()
+            v_items, v_counts = self.server.vault.list_entries(category=vcat, query=vq)
+            sess_tok = self._get_admin_cookie()
+            is_admin = self.server.validate_admin_session(sess_tok)
+            page = render_vault_page(
+                entries=v_items,
+                counts=v_counts,
+                categories=VAULT_CATEGORIES,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                active_category=vcat,
+                query=vq,
+                is_admin=is_admin,
+                msg=msg,
+                err=err,
+            )
+            if is_admin:
+                page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/vault/export.txt":
+            txt_bytes = self.server.vault.export_text()
+            self._send_bytes(
+                200,
+                "text/plain; charset=utf-8",
+                txt_bytes,
+                {"Content-Disposition": 'attachment; filename="RetroHub98-Vault-Keys.txt"'},
+                send_body=send_body,
+            )
             return
 
         # Public AIM Sign-Up & Patched Client Download Hub (/aim)
@@ -1985,6 +2135,51 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     self._redirect_with_flash(back_games, err=str(exc))
                 return
 
+        # Retro Wallpaper Gallery (LAN-open Pull / Cancel / Upload)
+        if raw_path in ("/wallpapers/pull", "/wallpapers/pull-all", "/wallpapers/cancel"):
+            form = self._read_form_post()
+            wf = (form.get("filter") or "all").lower()
+            if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
+                wf = "all"
+            back_wall = f"/wallpapers?filter={wf}"
+            if raw_path == "/wallpapers/pull":
+                wid = (form.get("wallpaper_id") or "").strip()
+                ok, text = self.server.wallpapers.enqueue_wallpapers([wid])
+                self._redirect_with_flash(back_wall, msg=text if ok else None, err=None if ok else text)
+                return
+            if raw_path == "/wallpapers/pull-all":
+                ok, text = self.server.wallpapers.enqueue_all_archive()
+                self._redirect_with_flash(back_wall, msg=text if ok else None, err=None if ok else text)
+                return
+            ok, text = self.server.wallpapers.cancel_all()
+            self._redirect_with_flash(back_wall, msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/wallpapers/upload":
+            try:
+                clen = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                clen = 0
+            ctype = self.headers.get("Content-Type", "")
+            try:
+                fields, files = parse_multipart_small(self.rfile, clen, ctype, max_bytes=16 * 1024 * 1024)
+            except ValueError as exc:
+                self._redirect_with_flash("/wallpapers", err=str(exc))
+                return
+            wf = (fields.get("filter") or "all").lower()
+            if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
+                wf = "all"
+            up = files.get("wallpaper_file")
+            if not up or not up[1]:
+                self._redirect_with_flash(f"/wallpapers?filter={wf}", err="Please choose an image file first.")
+                return
+            try:
+                saved_name = self.server.wallpapers.save_uploaded_wallpaper(up[0], up[1])
+                self._redirect_with_flash(f"/wallpapers?filter={wf}", msg=f"Uploaded wallpaper '{saved_name}'.")
+            except ValueError as exc:
+                self._redirect_with_flash(f"/wallpapers?filter={wf}", err=str(exc))
+            return
+
         # Public AIM Self-Signup (/aim/signup)
         if raw_path == "/aim/signup":
             ocfg = self.server.cfg.get_all()["oscar"]
@@ -2073,6 +2268,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     adapt_new_pc=adapt_new_pc,
                     visitor_counter=self.server.visitor_counter,
                     game_library=self.server.games,
+                    vault_store=self.server.vault,
                 )
                 self.server.invalidate_oscar_summary()
                 if pw_changed:
@@ -2627,6 +2823,34 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         if raw_path == "/admin/packs/refresh":
             ok, text = self.server.packs.refresh_manifest()
             self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/wallpapers/remove":
+            wid = (form.get("wallpaper_id") or "").strip()
+            wf = (form.get("filter") or "all").lower()
+            if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
+                wf = "all"
+            ok, text = self.server.wallpapers.remove_wallpaper(wid)
+            self._redirect_with_flash(f"/wallpapers?filter={wf}", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/vault/add":
+            entry = self.server.vault.add_entry(
+                form.get("category", "My Keys"),
+                form.get("title", ""),
+                form.get("secret_value", ""),
+                form.get("notes", ""),
+            )
+            if not entry:
+                self._redirect_with_flash("/vault", err="Title and Key/Command are required.")
+            else:
+                self._redirect_with_flash("/vault", msg=f"Added '{entry['title']}' to Vault.")
+            return
+
+        if raw_path == "/admin/vault/delete":
+            eid = (form.get("entry_id") or "").strip()
+            ok = self.server.vault.delete_entry(eid)
+            self._redirect_with_flash("/vault", msg="Deleted Vault entry." if ok else None, err=None if ok else "Vault entry not found.")
             return
 
         self._send_error_page(404, "Not Found", "Unknown admin action.")
