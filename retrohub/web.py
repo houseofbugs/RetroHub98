@@ -57,6 +57,7 @@ from .files import (
     search_files,
     write_text_file,
 )
+from .games import GameLibraryManager
 from .icons import ICONS
 from .oscar_api import OscarAdminClient, OscarAPIError
 from .packs import EssentialsPackManager
@@ -77,12 +78,21 @@ from .templates import (
     render_files_search_page,
     render_files_transfer_page,
     render_files_view_page,
+    render_games_page,
     render_hub_home,
     render_packs_progress_page,
     render_search_results_page,
     render_settings_page,
     render_toolbox_page,
     render_update_progress_page,
+    set_render_context,
+)
+from .themes import (
+    THEME_ASSETS,
+    THEME_CSS_BYTES,
+    THEMES,
+    VisitorCounter,
+    normalize_theme_id,
 )
 from .updater import validate_update_url
 
@@ -116,6 +126,8 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.portal_cache = PortalDataCache(config_store)
         self.clips = RetroClipStore(config_store)
         self.packs = EssentialsPackManager(config_store)
+        self.games = GameLibraryManager(config_store)
+        self.visitor_counter = VisitorCounter(config_store)
         self.url_fetcher = UrlFetchManager(config_store)
         self._auth_lock = threading.Lock()
         self._admin_sessions = {}  # token -> expiry timestamp
@@ -127,6 +139,14 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         # Pre-cache static assets & ETags in RAM for instant IE 5 serving
         self._static_cache = {
             "css": ("text/css; charset=utf-8", WIN98_CSS_BYTES, _make_etag(WIN98_CSS_BYTES)),
+            "themes_css": {
+                tid: ("text/css; charset=utf-8", data, _make_etag(data))
+                for tid, data in THEME_CSS_BYTES.items()
+            },
+            "theme_assets": {
+                name: (data, _make_etag(data))
+                for name, data in THEME_ASSETS.items()
+            },
             "icons": {name: (data, _make_etag(data)) for name, data in ICONS.items()},
             "banner": None,
             "favicon": None,
@@ -354,7 +374,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
     def _get_admin_password(self):
         return (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip() or "P4ssw0rd"
 
-    def _get_admin_cookie(self):
+    def _get_cookie_value(self, cookie_name):
         raw_cookie = self.headers.get("Cookie", "")
         if not raw_cookie:
             return ""
@@ -363,12 +383,41 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             c.load(raw_cookie)
         except Exception:
             return ""
-        morsel = c.get("retrohub_admin")
+        morsel = c.get(cookie_name)
         return morsel.value if morsel else ""
+
+    def _get_admin_cookie(self):
+        return self._get_cookie_value("retrohub_admin")
+
+    def _get_theme_context(self):
+        default_id = normalize_theme_id(self.server.cfg.get_all().get("portal", {}).get("theme"))
+        cookie_val = (self._get_cookie_value("retrohub_theme") or "").strip().lower()
+        if cookie_val in THEMES:
+            return cookie_val, default_id, True
+        return default_id, default_id, False
+
+    def _prepare_render_context(self, increment=False, send_body=True):
+        active_theme, default_theme, has_override = self._get_theme_context()
+        if increment and send_body:
+            count = self.server.visitor_counter.increment()
+        else:
+            count = self.server.visitor_counter.get()
+        set_render_context(
+            theme_id=active_theme,
+            default_theme_id=default_theme,
+            has_cookie_override=has_override,
+            visitor_count=count,
+            current_path=self.path or "/",
+        )
 
     def _safe_admin_next(self, nxt):
         nxt = (nxt or "").strip()
-        if nxt.startswith("/admin") and not nxt.startswith("//") and not nxt.startswith("/admin/login") and not nxt.startswith("/admin/logout"):
+        if (
+            (nxt.startswith("/admin") or nxt == "/games" or nxt.startswith("/games?"))
+            and not nxt.startswith("//")
+            and not nxt.startswith("/admin/login")
+            and not nxt.startswith("/admin/logout")
+        ):
             return nxt
         return "/admin/settings"
 
@@ -379,7 +428,11 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             target = "/admin/login?next=" + urllib.parse.quote(self._safe_admin_next(self.path), safe="")
             self._send_redirect(target)
         else:
-            self._redirect_with_flash("/admin/login", err="Please log in to continue.")
+            self.close_connection = True
+            nxt = "/games" if self.path.startswith("/admin/games") else "/admin/settings"
+            q_next = urllib.parse.quote(nxt, safe="")
+            q_err = urllib.parse.quote("Please log in to continue.")
+            self._send_redirect(f"/admin/login?next={q_next}&err={q_err}", {"Connection": "close"})
         return False
 
     def _read_form_post_raw(self):
@@ -516,6 +569,16 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_static_cached(ctype, data, etag, send_body=send_body)
             return
 
+        if raw_path.startswith("/assets/theme-") and raw_path.endswith(".css"):
+            tid = raw_path[len("/assets/theme-"):-len(".css")]
+            cached = self.server._static_cache["themes_css"].get(tid)
+            if cached:
+                ctype, data, etag = cached
+                self._send_static_cached(ctype, data, etag, send_body=send_body)
+                return
+            self._send_error_page(404, "Not Found", "Theme stylesheet not found.")
+            return
+
         if raw_path == "/assets/retrohub98-banner.gif":
             banner = self.server._static_cache.get("banner")
             if banner:
@@ -523,6 +586,28 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_static_cached(ctype, data, etag, send_body=send_body)
                 return
             self._send_error_page(404, "Not Found", "Banner not found.")
+            return
+
+        if raw_path.startswith("/assets/"):
+            aname = raw_path[len("/assets/"):]
+            cached = self.server._static_cache["theme_assets"].get(aname)
+            if cached:
+                data, etag = cached
+                self._send_static_cached("image/gif", data, etag, send_body=send_body)
+                return
+            self._send_error_page(404, "Not Found", "Asset not found.")
+            return
+
+        if raw_path == "/theme":
+            req_theme = (query.get("set", ["default"])[0] or "default").strip().lower()
+            nxt = (query.get("next", ["/"])[0] or "/").strip()
+            if not nxt.startswith("/") or nxt.startswith("//"):
+                nxt = "/"
+            if req_theme == "default" or req_theme not in THEMES:
+                hdrs = {"Set-Cookie": "retrohub_theme=; Path=/; Max-Age=0; SameSite=Lax"}
+            else:
+                hdrs = {"Set-Cookie": f"retrohub_theme={req_theme}; Path=/; Max-Age=31536000; SameSite=Lax"}
+            self._send_redirect(nxt, hdrs)
             return
 
         if raw_path.startswith("/icons/"):
@@ -579,6 +664,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # RetroClip Shared Clipboard
         if raw_path == "/clip":
+            self._prepare_render_context(increment=True, send_body=send_body)
             page = render_clip_page(
                 self.server.clips.list_clips(),
                 self._host_display(),
@@ -600,6 +686,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # Retro Toolbox & 1-Click Win98/XP Setup Downloads
         if raw_path == "/toolbox":
+            self._prepare_render_context(increment=True, send_body=send_body)
             page = render_toolbox_page(
                 cfg_data=self.server.cfg.get_all(),
                 lan_ip=get_primary_lan_ip(),
@@ -737,6 +824,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # Retro Essentials Depot (/depot & /depot/download/<filename>)
         if raw_path in ("/depot", "/depot/"):
+            self._prepare_render_context(increment=True, send_body=send_body)
             os_filter = (query.get("os", ["all"])[0] or "all").lower()
             if os_filter not in ("all", "win9x", "winxp"):
                 os_filter = "all"
@@ -765,8 +853,104 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._serve_abs_file(fp, send_body=send_body)
             return
 
+        # Retro Game Vault (/games)
+        if raw_path in ("/games", "/games/"):
+            self._prepare_render_context(increment=True, send_body=send_body)
+            pf = (query.get("filter", ["all"])[0] or "all").lower()
+            if pf not in ("all", "msdos", "win9x", "cached"):
+                pf = "all"
+            vm = (query.get("view", ["shelf"])[0] or "shelf").lower()
+            if vm not in ("shelf", "list"):
+                vm = "shelf"
+            games_list, counts = self.server.games.list_games(platform_filter=pf)
+            sess_tok = self._get_admin_cookie()
+            is_admin = self.server.validate_admin_session(sess_tok)
+            page = render_games_page(
+                games=games_list,
+                counts=counts,
+                games_status=self.server.games.get_status(),
+                games_dir=self.server.cfg.get_games_dir(),
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                platform_filter=pf,
+                view_mode=vm,
+                is_admin=is_admin,
+                msg=msg,
+                err=err,
+            )
+            if is_admin:
+                page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/games/status":
+            payload = json.dumps(self.server.games.get_status()).encode("utf-8")
+            self._send_bytes(
+                200,
+                "application/json; charset=utf-8",
+                payload,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path.startswith("/games/thumb/"):
+            gid = raw_path[len("/games/thumb/"):].strip("/")
+            res = self.server.games.get_thumbnail(gid)
+            if res:
+                ctype, data = res
+                self._send_static_cached(ctype, data, _make_etag(data), send_body=send_body)
+                return
+            data, etag = self.server._static_cache["icons"]["game.gif"]
+            self._send_static_cached("image/gif", data, etag, send_body=send_body)
+            return
+
+        if raw_path.startswith("/games/download-zip/"):
+            gid = raw_path[len("/games/download-zip/"):].strip("/")
+            zbytes, zname = self.server.games.build_game_zip_bytes(gid)
+            if not zbytes:
+                self._send_error_page(404, "Not Found", "Requested game archive is not cached on disk.")
+                return
+            self._send_bytes(
+                200,
+                "application/zip",
+                zbytes,
+                {"Content-Disposition": f'attachment; filename="{ascii_safe_header_filename(zname)}"'},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path.startswith("/games/download-local/"):
+            fn = raw_path[len("/games/download-local/"):].strip("/")
+            fp = self.server.games.find_local_file(fn)
+            if not fp:
+                self._send_error_page(404, "Not Found", "Local game file not found.")
+                return
+            self._serve_abs_file(fp, send_body=send_body)
+            return
+
+        if raw_path.startswith("/games/download/"):
+            rest = raw_path[len("/games/download/"):].strip("/")
+            parts = rest.split("/", 1)
+            if len(parts) != 2:
+                self._send_error_page(404, "Not Found", "Invalid game download path.")
+                return
+            fp = self.server.games.find_game_file(parts[0], parts[1])
+            if not fp:
+                self._send_error_page(404, "Not Found", "Requested game file is not cached on disk.")
+                return
+            self._serve_abs_file(fp, send_body=send_body)
+            return
+
         # Public AIM Sign-Up & Patched Client Download Hub (/aim)
         if raw_path in ("/aim", "/aim/"):
+            self._prepare_render_context(increment=True, send_body=send_body)
             cfg_data = self.server.cfg.get_all()
             oscar_status = self.server.services.oscar.get_status()
             sessions, rooms = [], []
@@ -802,6 +986,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # Classic 2-Column 90s Start Page (/)
         if raw_path == "/":
+            self._prepare_render_context(increment=True, send_body=send_body)
             cfg_data = self.server.cfg.get_all()
             bv_status = self.server.services.browservice.get_status()
             oscar_status = self.server.services.oscar.get_status()
@@ -839,6 +1024,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 err=err,
                 update_notice=upd_notice,
                 hub_uptime=format_uptime(time.time() - self.server.started_at),
+                games_summary=self.server.games.get_summary(),
             )
             self._send_bytes(
                 200,
@@ -860,6 +1046,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if os.path.isfile(abs_path):
                 self._send_redirect("/download/" + quote_url_path(rel_posix))
                 return
+            self._prepare_render_context(increment=True, send_body=send_body)
             sort_by = query.get("sort", ["name"])[0]
             if sort_by not in ("name", "size", "type", "date"):
                 sort_by = "name"
@@ -891,6 +1078,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # File Manager: Recursive Search (/files-search)
         if raw_path == "/files-search":
+            self._prepare_render_context(increment=True, send_body=send_body)
             q = (query.get("q", [""])[0] or "").strip()
             scope_rel = (query.get("in", [""])[0] or "").strip("/")
             upload_root = self.server.cfg.get_upload_dir()
@@ -954,6 +1142,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if abs_path is None or not os.path.isfile(abs_path):
                 self._send_error_page(404, "Not Found", "File not found in UPLOAD.")
                 return
+            self._prepare_render_context(increment=True, send_body=send_body)
             filename = os.path.basename(abs_path)
             parent_rel = "/".join(rel_posix.split("/")[:-1])
             st = os.stat(abs_path)
@@ -1003,6 +1192,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # File Manager: New Text File (/files-newfile?in=<rel>)
         if raw_path == "/files-newfile":
+            self._prepare_render_context(increment=True, send_body=send_body)
             parent_rel = (query.get("in", [""])[0] or "").strip("/")
             upload_root = self.server.cfg.get_upload_dir()
             p_abs, p_clean = safe_resolve_path(upload_root, parent_rel)
@@ -1035,6 +1225,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if abs_path is None or not rel_posix or not os.path.exists(abs_path):
                 self._send_error_page(404, "Not Found", "Item not found in UPLOAD.")
                 return
+            self._prepare_render_context(increment=True, send_body=send_body)
             name = os.path.basename(abs_path)
             parent_rel = "/".join(rel_posix.split("/")[:-1])
             st = os.stat(abs_path)
@@ -1101,6 +1292,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if not job:
                 self._redirect_with_flash("/files/", err="Download job not found or expired.")
                 return
+            self._prepare_render_context(increment=False, send_body=send_body)
             page = render_files_fetch_progress_page(job, self._host_display(), self._has_banner())
             self._send_bytes(
                 200,
@@ -1117,6 +1309,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if self.server.validate_admin_session(self._get_admin_cookie()):
                 self._send_redirect(nxt)
                 return
+            self._prepare_render_context(increment=False, send_body=send_body)
             page = render_admin_login_page(
                 next_path=nxt,
                 host_display=self._host_display(),
@@ -1144,6 +1337,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             if raw_path in ("/admin", "/admin/", "/admin/aim"):
+                self._prepare_render_context(increment=True, send_body=send_body)
                 cfg_data = self.server.cfg.get_all()
                 oscar_status = self.server.services.oscar.get_status()
                 users, sessions, rooms = [], [], []
@@ -1178,6 +1372,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             if raw_path == "/admin/settings":
+                self._prepare_render_context(increment=True, send_body=send_body)
                 cfg_data = self.server.cfg.get_all()
                 upd_st = self.server.updater.get_status() if self.server.updater else {}
                 page = render_settings_page(
@@ -1196,6 +1391,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     packs=self.server.packs.list_packs(),
                     packs_status=self.server.packs.get_status(),
                     crash_reports=self.server.services.list_crash_reports(),
+                    visitor_count=self.server.visitor_counter.get(),
                     msg=msg,
                     err=err,
                 )
@@ -1253,6 +1449,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             if raw_path == "/admin/packs/status":
+                self._prepare_render_context(increment=False, send_body=send_body)
                 page = render_packs_progress_page(
                     self.server.packs.get_status(),
                     self._host_display(),
@@ -1262,6 +1459,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
 
             if raw_path == "/admin/update/status":
+                self._prepare_render_context(increment=False, send_body=send_body)
                 upd_st = self.server.updater.get_status() if self.server.updater else {}
                 page = render_update_progress_page(upd_st, self._host_display(), self._has_banner())
                 self._send_admin_html(page, send_body=send_body)
@@ -1411,6 +1609,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 if abs_p is None or not clean_rel or not os.path.exists(abs_p):
                     self._redirect_with_flash(back_url, err="Selected item no longer exists.")
                     return
+                self._prepare_render_context(increment=False, send_body=True)
                 page = render_files_rename_page(
                     cwd_rel=cwd,
                     item_rel=clean_rel,
@@ -1442,6 +1641,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     self._redirect_with_flash(back_url, err="None of the selected items could be found.")
                     return
                 all_folders = list_all_subfolders(upload_root, exclude_rels=sel_dirs)
+                self._prepare_render_context(increment=False, send_body=True)
                 page = render_files_transfer_page(
                     mode=op,
                     cwd_rel=cwd,
@@ -1479,6 +1679,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 if not items_info:
                     self._redirect_with_flash(back_url, err="None of the selected items could be found.")
                     return
+                self._prepare_render_context(increment=False, send_body=True)
                 page = render_files_delete_confirm_page(
                     cwd_rel=cwd,
                     items_info=items_info,
@@ -1509,6 +1710,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     self._redirect_with_flash(back_url, err="Extract ZIP only works on a selected .zip file.")
                     return
                 all_folders = list_all_subfolders(upload_root)
+                self._prepare_render_context(increment=False, send_body=True)
                 page = render_files_extract_page(
                     cwd_rel=cwd,
                     zip_rel=clean_rel,
@@ -1558,6 +1760,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             except Exception as exc:
                 abs_p, clean_rel = safe_resolve_path(upload_root, item_rel)
                 if abs_p and clean_rel and os.path.exists(abs_p):
+                    self._prepare_render_context(increment=False, send_body=True)
                     page = render_files_rename_page(
                         cwd_rel=cwd,
                         item_rel=clean_rel,
@@ -1753,6 +1956,35 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._redirect_with_flash("/clip", msg="Deleted clip.")
             return
 
+        # Retro Game Vault (LAN-open Pull / Cancel / Archive.org Import)
+        if raw_path in ("/games/pull", "/games/cancel", "/games/import"):
+            form = self._read_form_post()
+            pf = (form.get("filter") or "all").lower()
+            vm = (form.get("view") or "shelf").lower()
+            if pf not in ("all", "msdos", "win9x", "cached"):
+                pf = "all"
+            if vm not in ("shelf", "list"):
+                vm = "shelf"
+            back_games = f"/games?filter={pf}&view={vm}"
+            if raw_path == "/games/pull":
+                gid = (form.get("game_id") or "").strip()
+                ok, text = self.server.games.enqueue_game(gid)
+                self._redirect_with_flash(back_games, msg=text if ok else None, err=None if ok else text)
+                return
+            if raw_path == "/games/cancel":
+                gid = (form.get("game_id") or "").strip() or None
+                ok, text = self.server.games.cancel_game(gid)
+                self._redirect_with_flash(back_games, msg=text if ok else None, err=None if ok else text)
+                return
+            if raw_path == "/games/import":
+                raw_url = (form.get("archive_url") or "").strip()
+                try:
+                    ok, text = self.server.games.import_archive_url(raw_url)
+                    self._redirect_with_flash(back_games, msg=text if ok else None, err=None if ok else text)
+                except Exception as exc:
+                    self._redirect_with_flash(back_games, err=str(exc))
+                return
+
         # Public AIM Self-Signup (/aim/signup)
         if raw_path == "/aim/signup":
             ocfg = self.server.cfg.get_all()["oscar"]
@@ -1839,6 +2071,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     self.server.clips,
                     self.server.portal_cache,
                     adapt_new_pc=adapt_new_pc,
+                    visitor_counter=self.server.visitor_counter,
+                    game_library=self.server.games,
                 )
                 self.server.invalidate_oscar_summary()
                 if pw_changed:
@@ -2116,13 +2350,42 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 "show_weather": form.get("show_weather") == "1",
                 "show_news": show_news,
                 "max_headlines": max_hl,
+                "theme": normalize_theme_id(form.get("theme")),
             }
             self.server.cfg.update_section("portal", updates)
             self.server.portal_cache.get_weather(force=True)
             self.server.portal_cache.invalidate_news()
             if show_news:
                 self.server.portal_cache.get_news(force=False)
-            self._redirect_with_flash(back_settings, msg="Saved Start Page portal settings.")
+            self._redirect_with_flash(back_settings, msg="Saved Start Page portal & default theme settings.")
+            return
+
+        if raw_path == "/admin/settings/set-counter":
+            if form.get("reset_zero"):
+                new_val = self.server.visitor_counter.set_count(0)
+                self._redirect_with_flash(back_settings, msg=f"Reset visitor counter to {new_val}.")
+                return
+            try:
+                raw_cnt = int((form.get("count") or "0").strip().replace(",", ""))
+                if raw_cnt < 0:
+                    raise ValueError("negative")
+            except ValueError:
+                self._redirect_with_flash(back_settings, err="Visitor counter must be a non-negative integer.")
+                return
+            new_val = self.server.visitor_counter.set_count(raw_cnt)
+            self._redirect_with_flash(back_settings, msg=f"Updated visitor counter to {new_val:,}.")
+            return
+
+        if raw_path == "/admin/games/remove":
+            gid = (form.get("game_id") or "").strip()
+            pf = (form.get("filter") or "all").lower()
+            vm = (form.get("view") or "shelf").lower()
+            if pf not in ("all", "msdos", "win9x", "cached"):
+                pf = "all"
+            if vm not in ("shelf", "list"):
+                vm = "shelf"
+            ok, text = self.server.games.remove_game(gid)
+            self._redirect_with_flash(f"/games?filter={pf}&view={vm}", msg=text if ok else None, err=None if ok else text)
             return
 
         if raw_path == "/admin/settings/add-rss-feed":

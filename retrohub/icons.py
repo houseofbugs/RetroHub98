@@ -99,21 +99,38 @@ def _lzw_encode(indices, min_code_size=4):
     return bytes(blocks)
 
 
+def make_custom_gif(width, height, pixels, palette, transparent_index=None):
+    """Encode an arbitrary indexed pixel buffer (2..256 colors) as a GIF89a image."""
+    n_colors = len(palette)
+    if n_colors < 2:
+        palette = list(palette) + [(0, 0, 0)] * (2 - n_colors)
+        n_colors = 2
+    table_bits = 1
+    while (1 << table_bits) < n_colors and table_bits < 8:
+        table_bits += 1
+    table_size = 1 << table_bits
+    padded_palette = list(palette)[:table_size] + [(0, 0, 0)] * max(0, table_size - n_colors)
+    min_code_size = max(2, table_bits)
+    packed = 0x80 | ((table_bits - 1) << 4) | (table_bits - 1)
+
+    buf = bytearray()
+    buf.extend(b"GIF89a")
+    buf.extend(struct.pack("<HHBBB", width, height, packed, 0, 0))
+    for r, g, b in padded_palette:
+        buf.extend((r & 0xFF, g & 0xFF, b & 0xFF))
+    if transparent_index is not None:
+        buf.extend(struct.pack("<BBBBHBB", 0x21, 0xF9, 4, 0x01, 0, transparent_index & 0xFF, 0))
+    buf.extend(struct.pack("<BHHHHB", 0x2C, 0, 0, width, height, 0x00))
+    buf.extend(_lzw_encode(pixels, min_code_size=min_code_size))
+    buf.append(0x3B)
+    return bytes(buf)
+
+
 def make_gif(art_rows):
     height = len(art_rows)
     width = len(art_rows[0])
     pixels = [CHAR_TO_COLOR.get(ch, 0) for row in art_rows for ch in row]
-
-    buf = bytearray()
-    buf.extend(b"GIF89a")
-    buf.extend(struct.pack("<HHBBB", width, height, 0xF3, 0, 0))
-    for r, g, b in PALETTE:
-        buf.extend((r, g, b))
-    buf.extend(b"\x21\xF9\x04\x01\x00\x00\x00\x00")
-    buf.extend(struct.pack("<BHHHHB", 0x2C, 0, 0, width, height, 0x00))
-    buf.extend(_lzw_encode(pixels, min_code_size=4))
-    buf.append(0x3B)
-    return bytes(buf)
+    return make_custom_gif(width, height, pixels, PALETTE, transparent_index=0)
 
 
 ICON_ART = {
@@ -438,6 +455,42 @@ ICON_ART = {
         ".kwddddddddddwk.",
         ".kwwwwwwwwwwwwk.",
         ".kkkkkkkkkkkkkk.",
+        "................",
+        "................",
+    ],
+    "game.gif": [
+        "................",
+        ".......kk.......",
+        "......kssk......",
+        "..kkkkkkkkkkkk..",
+        ".kddddddddddddk.",
+        ".kddkkddddRdddk.",
+        ".kdksskddRdRddk.",
+        ".kddkkddddRdddk.",
+        ".kddddddddddddk.",
+        ".kdddccccccdddk.",
+        ".kddksssssskddk.",
+        ".kdk........kdk.",
+        ".kk..........kk.",
+        "................",
+        "................",
+        "................",
+    ],
+    "construction.gif": [
+        ".......kk.......",
+        "......kyyk......",
+        ".....kyykyk.....",
+        "....kyyykyyk....",
+        "...kyykkkyyyk...",
+        "..kyykkkkkyyyk..",
+        "..kyyykkkyyyyk..",
+        ".kyyykkykkyyyyk.",
+        ".kyykssssskkyyk.",
+        "kyykssssssskkyyk",
+        "kyyyyyyyyyyyyyyk",
+        ".kkkkkkkkkkkkkk.",
+        "................",
+        "................",
         "................",
         "................",
     ],

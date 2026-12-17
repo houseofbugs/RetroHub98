@@ -17,6 +17,8 @@ ALLOWED_BACKUP_ENTRIES = frozenset({
     "backup_manifest.json",
     "config.json",
     "clips.json",
+    "counter.json",
+    "games_catalog.json",
     "oscar/oscar.sqlite",
 })
 MAX_BACKUP_BYTES = 64 * 1024 * 1024  # 64 MB safety cap
@@ -136,6 +138,8 @@ def create_backup_zip(config_store):
     buf = io.BytesIO()
     cfg_data = config_store.get_all()
     clips_path = os.path.join(config_store.state_dir, "clips.json")
+    counter_path = os.path.join(config_store.state_dir, "counter.json")
+    games_cat_path = os.path.join(config_store.state_dir, "games_catalog.json")
     oscar_db_path = os.path.join(config_store.get_oscar_data_dir(), "oscar.sqlite")
 
     oscar_bytes, user_count = _snapshot_sqlite_bytes(oscar_db_path)
@@ -145,13 +149,18 @@ def create_backup_zip(config_store):
         zf.writestr("config.json", cfg_bytes)
         included.append("config.json")
 
-        if os.path.isfile(clips_path):
-            try:
-                with open(clips_path, "rb") as f:
-                    zf.writestr("clips.json", f.read())
-                included.append("clips.json")
-            except OSError:
-                pass
+        for extra_name, extra_path in (
+            ("clips.json", clips_path),
+            ("counter.json", counter_path),
+            ("games_catalog.json", games_cat_path),
+        ):
+            if os.path.isfile(extra_path):
+                try:
+                    with open(extra_path, "rb") as f:
+                        zf.writestr(extra_name, f.read())
+                    included.append(extra_name)
+                except OSError:
+                    pass
 
         if oscar_bytes:
             zf.writestr("oscar/oscar.sqlite", oscar_bytes)
@@ -179,6 +188,8 @@ def restore_backup_zip(
     clip_store,
     portal_cache,
     adapt_new_pc=True,
+    visitor_counter=None,
+    game_library=None,
 ):
     """Validate and restore a RetroHub 98 backup ZIP safely, reloading live services."""
     if not zip_bytes:
@@ -236,6 +247,26 @@ def restore_backup_zip(
         if not isinstance(parsed_clips, list):
             raise ValueError("clips.json inside backup must be a JSON list.")
         restored_clips = extracted["clips.json"]
+
+    restored_counter = None
+    if "counter.json" in extracted:
+        try:
+            parsed_ctr = json.loads(extracted["counter.json"].decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Invalid counter.json inside backup: {exc}")
+        if not isinstance(parsed_ctr, dict) or int(parsed_ctr.get("count", 0) or 0) < 0:
+            raise ValueError("counter.json inside backup must be a valid visitor counter object.")
+        restored_counter = extracted["counter.json"]
+
+    restored_games_cat = None
+    if "games_catalog.json" in extracted:
+        try:
+            parsed_gc = json.loads(extracted["games_catalog.json"].decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Invalid games_catalog.json inside backup: {exc}")
+        if not isinstance(parsed_gc, list):
+            raise ValueError("games_catalog.json inside backup must be a JSON list.")
+        restored_games_cat = extracted["games_catalog.json"]
 
     oscar_bytes = extracted.get("oscar/oscar.sqlite")
     aim_user_count = 0
@@ -295,7 +326,7 @@ def restore_backup_zip(
             service_manager.oscar.start()
         summary_parts.append(f"AIM/ICQ database ({aim_user_count} account(s))")
 
-    # 3. Restore RetroClip notes
+    # 3. Restore RetroClip notes, Visitor Counter, and Custom Games Catalog
     if restored_clips is not None:
         clips_path = os.path.join(config_store.state_dir, "clips.json")
         tmp_clips = clips_path + ".tmp"
@@ -304,6 +335,26 @@ def restore_backup_zip(
         os.replace(tmp_clips, clips_path)
         clip_store.reload()
         summary_parts.append("RetroClip notes")
+
+    if restored_counter is not None:
+        ctr_path = os.path.join(config_store.state_dir, "counter.json")
+        tmp_ctr = ctr_path + ".tmp"
+        with open(tmp_ctr, "wb") as f:
+            f.write(restored_counter)
+        os.replace(tmp_ctr, ctr_path)
+        if visitor_counter is not None:
+            visitor_counter.reload()
+        summary_parts.append("Visitor Counter")
+
+    if restored_games_cat is not None:
+        gc_path = os.path.join(config_store.state_dir, "games_catalog.json")
+        tmp_gc = gc_path + ".tmp"
+        with open(tmp_gc, "wb") as f:
+            f.write(restored_games_cat)
+        os.replace(tmp_gc, gc_path)
+        if game_library is not None:
+            game_library.reload_catalog()
+        summary_parts.append("Custom Game Catalog")
 
     # 4. Refresh live caches & AdBlock rules
     portal_cache.invalidate_news()

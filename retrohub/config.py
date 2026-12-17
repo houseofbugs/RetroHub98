@@ -12,6 +12,7 @@ import time
 import urllib.parse
 
 from .portal import DEFAULT_BOOKMARKS, DEFAULT_RSS_FEEDS
+from .themes import DEFAULT_THEME_ID, normalize_theme_id
 
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _LAN_IPS_LOCK = threading.Lock()
@@ -70,6 +71,7 @@ DEFAULT_CONFIG = {
         "show_weather": True,
         "show_news": True,
         "max_headlines": 8,
+        "theme": DEFAULT_THEME_ID,
         "bookmarks": DEFAULT_BOOKMARKS,
         "rss_feeds": DEFAULT_RSS_FEEDS,
     },
@@ -375,6 +377,10 @@ class ConfigStore:
                 if (self._data["portal"].get("temp_unit") or "").upper() not in ("F", "C"):
                     self._data["portal"]["temp_unit"] = "F"
                     dirty = True
+                norm_theme = normalize_theme_id(self._data["portal"].get("theme"))
+                if self._data["portal"].get("theme") != norm_theme:
+                    self._data["portal"]["theme"] = norm_theme
+                    dirty = True
                 cur_murl = (self._data.get("updater", {}).get("manifest_url") or "").strip()
                 if not cur_murl or cur_murl == "https://dfsys.it/retrohub98/latest.json":
                     self._data.setdefault("updater", {})["manifest_url"] = DEFAULT_CONFIG["updater"]["manifest_url"]
@@ -388,6 +394,7 @@ class ConfigStore:
             os.makedirs(self.get_oscar_data_dir(), exist_ok=True)
             os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
             os.makedirs(self.get_downloaded_essentials_dir(), exist_ok=True)
+            os.makedirs(self.get_games_dir(), exist_ok=True)
 
     def save(self):
         with self._lock:
@@ -407,12 +414,14 @@ class ConfigStore:
                 merged["hub"]["lan_only"] = True
             if (merged["portal"].get("temp_unit") or "").upper() not in ("F", "C"):
                 merged["portal"]["temp_unit"] = "F"
+            merged["portal"]["theme"] = normalize_theme_id(merged["portal"].get("theme"))
             self._data = merged
             self.save()
             os.makedirs(self.get_upload_dir(), exist_ok=True)
             os.makedirs(self.get_oscar_data_dir(), exist_ok=True)
             os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
             os.makedirs(self.get_downloaded_essentials_dir(), exist_ok=True)
+            os.makedirs(self.get_games_dir(), exist_ok=True)
 
     def get_all(self):
         with self._lock:
@@ -442,6 +451,10 @@ class ConfigStore:
     def get_downloaded_essentials_dir(self):
         """Writable directory for optional GitHub Essentials Packs (persists across upgrades)."""
         return os.path.join(self.data_dir, "essentials")
+
+    def get_games_dir(self):
+        """Writable directory for cached/local Retro Game Vault files."""
+        return os.path.join(self.data_dir, "games")
 
     def get_essentials_dirs(self):
         """Ordered search list: writable downloaded packs first, then bundled core essentials."""

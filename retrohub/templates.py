@@ -3,6 +3,7 @@
 import hashlib
 import html
 import os
+import threading
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -19,308 +20,202 @@ from .files import (
     quote_url_path,
 )
 from .portal import DEFAULT_RSS_FEEDS, PRESET_RSS_FEEDS
+from .themes import (
+    DEFAULT_THEME_ID,
+    THEME_CSS_BYTES,
+    THEME_CSS_VER,
+    THEMES,
+    THEMES_ORDER,
+    get_theme,
+    normalize_theme_id,
+)
 
-WIN98_CSS = """
-body {
-    background-color: #008080;
-    color: #000000;
-    font-family: "MS Sans Serif", Tahoma, Arial, Helvetica, sans-serif;
-    font-size: 11px;
-    margin: 4px;
-}
-table {
-    font-family: "MS Sans Serif", Tahoma, Arial, Helvetica, sans-serif;
-    font-size: 11px;
-}
-a {
-    color: #000080;
-    text-decoration: none;
-}
-a:hover {
-    text-decoration: underline;
-    color: #0000FF;
-}
-.win-outer {
-    background-color: #C0C0C0;
-    border-top: 2px solid #FFFFFF;
-    border-left: 2px solid #FFFFFF;
-    border-right: 2px solid #000000;
-    border-bottom: 2px solid #000000;
-}
-.win-inner {
-    border-top: 1px solid #DFDFDF;
-    border-left: 1px solid #DFDFDF;
-    border-right: 1px solid #808080;
-    border-bottom: 1px solid #808080;
-    padding: 2px;
-}
-.titlebar {
-    background-color: #000080;
-    color: #FFFFFF;
-    font-weight: bold;
-    font-size: 12px;
-    padding: 2px 4px;
-}
-.cap-btn {
-    background-color: #C0C0C0;
-    color: #000000;
-    font-family: "MS Sans Serif", Arial, sans-serif;
-    font-size: 10px;
-    font-weight: bold;
-    border-top: 1px solid #FFFFFF;
-    border-left: 1px solid #FFFFFF;
-    border-right: 1px solid #000000;
-    border-bottom: 1px solid #000000;
-    padding: 0px 4px;
-    text-align: center;
-}
-.toolbar {
-    background-color: #C0C0C0;
-    border-top: 1px solid #FFFFFF;
-    border-bottom: 1px solid #808080;
-    padding: 2px 5px;
-}
-.nav-bar {
-    background-color: #C0C0C0;
-    border-top: 1px solid #FFFFFF;
-    border-bottom: 1px solid #808080;
-    padding: 2px 4px;
-}
-.nav-btn {
-    background-color: #C0C0C0;
-    border-top: 2px solid #FFFFFF;
-    border-left: 2px solid #FFFFFF;
-    border-right: 2px solid #808080;
-    border-bottom: 2px solid #808080;
-    padding: 2px 5px;
-    text-align: center;
-    white-space: nowrap;
-}
-.nav-btn a {
-    color: #000000;
-    text-decoration: none;
-    font-size: 11px;
-    display: block;
-}
-.nav-btn a:hover {
-    color: #000080;
-    text-decoration: none;
-}
-.nav-btn-active {
-    background-color: #DFDFDF;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-    padding: 2px 5px;
-    text-align: center;
-    white-space: nowrap;
-}
-.nav-btn-active a {
-    color: #000080;
-    font-weight: bold;
-    text-decoration: none;
-    font-size: 11px;
-    display: block;
-}
-.btn98 {
-    display: inline-block;
-    line-height: 1.3;
-    background-color: #C0C0C0;
-    color: #000000;
-    font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
-    font-size: 11px;
-    border-top: 2px solid #FFFFFF;
-    border-left: 2px solid #FFFFFF;
-    border-right: 2px solid #808080;
-    border-bottom: 2px solid #808080;
-    padding: 1px 6px;
-    text-decoration: none;
-    cursor: pointer;
-}
-.btn98:hover {
-    color: #000000;
-    text-decoration: none;
-}
-.btn98-active {
-    display: inline-block;
-    line-height: 1.3;
-    background-color: #DFDFDF;
-    color: #000080;
-    font-weight: bold;
-    font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
-    font-size: 11px;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-    padding: 2px 7px;
-    text-decoration: none;
-}
-.btn98-danger {
-    display: inline-block;
-    line-height: 1.3;
-    background-color: #C0C0C0;
-    color: #800000;
-    font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
-    font-size: 11px;
-    font-weight: bold;
-    border-top: 2px solid #FFFFFF;
-    border-left: 2px solid #FFFFFF;
-    border-right: 2px solid #808080;
-    border-bottom: 2px solid #808080;
-    padding: 2px 7px;
-    cursor: pointer;
-}
-.btn98-sm {
-    display: inline-block;
-    line-height: 1.3;
-    background-color: #C0C0C0;
-    color: #000000;
-    font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
-    font-size: 10px;
-    border-top: 1px solid #FFFFFF;
-    border-left: 1px solid #FFFFFF;
-    border-right: 1px solid #808080;
-    border-bottom: 1px solid #808080;
-    padding: 1px 5px;
-    cursor: pointer;
-}
-.sunken {
-    width: 100%;
-    box-sizing: border-box;
-    background-color: #FFFFFF;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-}
-.addr-box {
-    background-color: #FFFFFF;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-    padding: 2px 5px;
-    font-size: 11px;
-}
-.col-hdr {
-    background-color: #C0C0C0;
-    border-top: 1px solid #FFFFFF;
-    border-left: 1px solid #FFFFFF;
-    border-right: 1px solid #808080;
-    border-bottom: 1px solid #808080;
-    padding: 3px 6px;
-    font-weight: bold;
-    text-align: left;
-}
-.col-hdr a {
-    color: #000000;
-    display: block;
-}
-.row-a { background-color: #FFFFFF; }
-.row-b { background-color: #F4F4F4; }
-.file-cell {
-    padding: 3px 6px;
-    border-bottom: 1px solid #EEEEEE;
-}
-.group-panel {
-    width: 100%;
-    box-sizing: border-box;
-    background-color: #C0C0C0;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-    padding: 5px 6px;
-}
-.card-title {
-    width: 100%;
-    box-sizing: border-box;
-    background-color: #000080;
-    color: #FFFFFF;
-    font-weight: bold;
-    padding: 3px 6px;
-    font-size: 11px;
-}
-.status-cell {
-    background-color: #C0C0C0;
-    border-top: 1px solid #808080;
-    border-left: 1px solid #808080;
-    border-right: 1px solid #FFFFFF;
-    border-bottom: 1px solid #FFFFFF;
-    padding: 2px 6px;
-    font-size: 11px;
-}
-.notice-ok {
-    width: 100%;
-    box-sizing: border-box;
-    background-color: #FFFFE1;
-    border: 1px solid #000000;
-    padding: 5px 8px;
-    color: #000000;
-}
-.notice-err {
-    width: 100%;
-    box-sizing: border-box;
-    background-color: #FFE4E1;
-    border: 1px solid #800000;
-    padding: 5px 8px;
-    color: #800000;
-    font-weight: bold;
-}
-.input98 {
-    background-color: #FFFFFF;
-    color: #000000;
-    font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
-    font-size: 11px;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 1px solid #DFDFDF;
-    border-bottom: 1px solid #DFDFDF;
-    padding: 2px 4px;
-}
-.log-box {
-    background-color: #000000;
-    color: #00FF00;
-    font-family: "Courier New", Courier, monospace;
-    font-size: 10px;
-    padding: 6px;
-    border-top: 2px solid #808080;
-    border-left: 2px solid #808080;
-    border-right: 2px solid #FFFFFF;
-    border-bottom: 2px solid #FFFFFF;
-    overflow: auto;
-    max-height: 170px;
-    white-space: pre-wrap;
-}
-.reader-body {
-    background-color: #FFFFFF;
-    color: #000000;
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: 13px;
-    line-height: 1.5;
-    padding: 12px 16px;
-}
-.badge-on { color: #006400; font-weight: bold; }
-.badge-off { color: #800000; font-weight: bold; }
-.tag-pill {
-    background-color: #DFDFDF;
-    border: 1px solid #808080;
-    padding: 0px 4px;
-    font-size: 10px;
-}
-.mini-tag {
-    background-color: #E8E8E8;
-    border: 1px solid #808080;
-    padding: 0px 3px;
-    font-size: 9px;
-    color: #000080;
-}
-"""
+WIN98_CSS_BYTES = THEME_CSS_BYTES[DEFAULT_THEME_ID]
+WIN98_CSS_VER = THEME_CSS_VER[DEFAULT_THEME_ID]
 
-WIN98_CSS_BYTES = WIN98_CSS.strip().encode("utf-8")
-WIN98_CSS_VER = hashlib.md5(WIN98_CSS_BYTES).hexdigest()[:8]
+_RENDER_CTX = threading.local()
+
+
+def set_render_context(
+    theme_id=DEFAULT_THEME_ID,
+    default_theme_id=DEFAULT_THEME_ID,
+    has_cookie_override=False,
+    visitor_count=1,
+    current_path="/",
+):
+    """Store per-request theme & visitor counter context for render_shell()."""
+    _RENDER_CTX.theme_id = normalize_theme_id(theme_id)
+    _RENDER_CTX.default_theme_id = normalize_theme_id(default_theme_id)
+    _RENDER_CTX.has_cookie_override = bool(has_cookie_override)
+    _RENDER_CTX.visitor_count = max(0, int(visitor_count or 0))
+    _RENDER_CTX.current_path = str(current_path or "/")
+
+
+def get_render_context():
+    return {
+        "theme_id": getattr(_RENDER_CTX, "theme_id", DEFAULT_THEME_ID),
+        "default_theme_id": getattr(_RENDER_CTX, "default_theme_id", DEFAULT_THEME_ID),
+        "has_cookie_override": getattr(_RENDER_CTX, "has_cookie_override", False),
+        "visitor_count": getattr(_RENDER_CTX, "visitor_count", 0),
+        "current_path": getattr(_RENDER_CTX, "current_path", "/"),
+    }
+
+
+def _render_led_digits_html(count, large=False):
+    digits_str = f"{max(0, int(count)):06d}"[-6:]
+    prefix = "led_l_" if large else "led_s_"
+    w, h = (14, 20) if large else (9, 13)
+    return "".join(
+        f'<img src="/assets/{prefix}{ch}.gif" width="{w}" height="{h}" border="0" align="absmiddle" alt="{ch}">'
+        for ch in digits_str
+    )
+
+
+def _render_theme_titlebar(theme_id, page_title):
+    esc_page = html.escape(page_title)
+    if theme_id == "winxp":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#FFFFFF; font-weight:bold; font-size:12px;">
+            <img src="/icons/computer.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{esc_page} - {APP_NAME} v{__version__}
+          </td>
+          <td align="right" nowrap>
+            <img src="/assets/xp-min.gif" width="15" height="15" border="0" align="absmiddle" alt="_">&nbsp;<img src="/assets/xp-max.gif" width="15" height="15" border="0" align="absmiddle" alt="[]">&nbsp;<img src="/assets/xp-close.gif" width="15" height="15" border="0" align="absmiddle" alt="X">
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "myspace":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#FFFFFF; font-weight:bold; font-size:13px;">
+            RetroHub98.lan <span style="font-weight:normal; font-size:10px; color:#CCDDFF;">| {esc_page} &bull; A Place for Retro PCs (v{__version__})</span>
+          </td>
+          <td align="right" nowrap>
+            <img src="/assets/ms-online.gif" width="76" height="16" border="0" align="absmiddle" alt="Online Now!">
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "tripod":
+        return f"""
+  <tr>
+    <td bgcolor="#FFCC00" align="center" style="color:#000000; font-size:10px; font-weight:bold; padding:2px 4px; border-bottom:1px solid #000000;">
+      ~*~ FREE LAN HOMEPAGE HOSTED BY RETRO-TRIPOD ~*~ [ <font color="#CC0000">98% AD-FREE</font> ] ~*~
+    </td>
+  </tr>
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#FFFF00; font-weight:bold; font-size:12px;">
+            <img src="/icons/construction.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;*** {APP_NAME} Cyberspace :: {esc_page} ***&nbsp;<img src="/icons/construction.gif" width="16" height="16" border="0" align="absmiddle" alt="">
+          </td>
+          <td align="right" nowrap style="color:#00FFFF; font-size:10px;">v{__version__}</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "yahoo98":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#CC0000; font-family:Georgia,'Times New Roman',serif; font-weight:bold; font-size:17px;">
+            RetroHub!<sup style="font-size:10px; color:#663399;">98</sup>
+            <span style="font-family:Arial,sans-serif; font-size:11px; color:#333333; font-weight:normal;">&mdash; LAN Portal &amp; {esc_page}</span>
+          </td>
+          <td align="right" nowrap style="font-family:Arial,sans-serif; font-size:10px; color:#666666; font-weight:normal;">v{__version__} | Vintage IE 5+</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "bbs":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#000000; font-weight:bold; font-size:12px;">RETROHUB 98 BBS :: NODE 01 :: {esc_page.upper()}</td>
+          <td align="right" nowrap style="color:#000000; font-weight:bold; font-size:11px;">[56000 BAUD | ANSI-OK]</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "scene":
+        return f"""
+  <tr>
+    <td style="height:6px; background-color:#000000; background-image:url('/assets/trim-scene.gif'); background-repeat:repeat-x; font-size:1px;">&nbsp;</td>
+  </tr>
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#FF66CC; font-weight:bold; font-size:12px;">&times;X_RetroHub_98_X&times; :: {esc_page} &lt;3</td>
+          <td align="right" nowrap style="color:#00FFFF; font-size:10px;">[rawr v{__version__}]</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "warez":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="color:#00FFFF; font-weight:bold; font-size:12px;">[=== RETROHUB.98.0DAY.LAN :: {esc_page.upper()} ===]</td>
+          <td align="right" nowrap style="color:#FFFF66; font-weight:bold; font-size:10px;">[LAN.RELEASE.v{__version__}]</td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    if theme_id == "macos9":
+        return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td width="16"><img src="/assets/mac-box.gif" width="13" height="13" border="0" align="absmiddle" alt="X"></td>
+          <td align="center" style="font-weight:bold; font-size:12px;"><span style="background-color:#DDDDDD; padding:0px 8px;">{esc_page} - {APP_NAME} v{__version__}</span></td>
+          <td width="32" align="right" nowrap><img src="/assets/mac-box.gif" width="13" height="13" border="0" align="absmiddle" alt="[]">&nbsp;<img src="/assets/mac-box.gif" width="13" height="13" border="0" align="absmiddle" alt="-"></td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
+
+    # win98, hotdog, vaporwave
+    title_text = f"R E T R O H U B  9 8 &mdash; {esc_page}" if theme_id == "vaporwave" else f"{esc_page} - {APP_NAME} v{__version__}"
+    return f"""
+  <tr>
+    <td class="titlebar">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="font-weight:bold; font-size:12px;">
+            <img src="/icons/computer.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{title_text}
+          </td>
+          <td align="right" nowrap>
+            <img src="/icons/win_min.gif" width="16" height="14" border="0" align="absmiddle" alt="_"><img src="/icons/win_max.gif" width="16" height="14" border="0" align="absmiddle" alt="[]">&nbsp;<img src="/icons/win_close.gif" width="16" height="14" border="0" align="absmiddle" alt="X">
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>"""
 
 
 def _status_badge(running):
@@ -342,9 +237,19 @@ def render_shell(
     update_notice=None,
     extra_head="",
 ):
+    ctx = get_render_context()
+    theme_id = ctx["theme_id"]
+    default_theme_id = ctx["default_theme_id"]
+    has_override = ctx["has_cookie_override"]
+    visitor_count = ctx["visitor_count"]
+    current_path = ctx["current_path"]
+    theme = get_theme(theme_id)
+    css_ver = THEME_CSS_VER.get(theme_id, WIN98_CSS_VER)
+
     tabs = [
         ("hub", "/", "Home", "computer.gif"),
         ("depot", "/depot", "Essentials", "disc.gif"),
+        ("games", "/games", "Games", "game.gif"),
         ("files", "/files/", "Files", "folder.gif"),
         ("aim_hub", "/aim", "AIM", "aim.gif"),
         ("clip", "/clip", "Clip", "clip.gif"),
@@ -353,12 +258,13 @@ def render_shell(
         ("settings", "/admin/settings", "Settings", "shield.gif"),
     ]
     nav_cells = []
-    for key, href, label, icon in tabs:
+    ascii_nav = theme_id in ("bbs", "warez")
+    for idx, (key, href, label, icon) in enumerate(tabs, 1):
         cls = "nav-btn-active" if key == active_tab else "nav-btn"
+        inner_lbl = f"[{idx}] {label}" if ascii_nav else f'<img src="/icons/{icon}" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{label}'
         nav_cells.append(
             f'<td class="{cls}" nowrap>'
-            f'<a href="{href}">'
-            f'<img src="/icons/{icon}" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{label}</a>'
+            f'<a href="{href}">{inner_lbl}</a>'
             f'</td>'
         )
     nav_html = (
@@ -374,6 +280,26 @@ def render_shell(
             f'<a href="/"><img src="/assets/retrohub98-banner.gif?v={WIN98_CSS_VER}" width="190" height="38" border="0" alt="RetroHub 98"></a>'
             '</td>'
         )
+    else:
+        logo_cell = '<td valign="middle" style="padding: 0px 6px 0px 2px;"><b>RetroHub 98</b></td>'
+
+    def_short = get_theme(default_theme_id).get("short", "Win98")
+    theme_opts = [
+        f'<option value="default"{"" if has_override else " selected"}>Default ({html.escape(def_short)})</option>'
+    ]
+    for tid in THEMES_ORDER:
+        tmeta = THEMES[tid]
+        sel = " selected" if (has_override and tid == theme_id) else ""
+        theme_opts.append(f'<option value="{tid}"{sel}>{html.escape(tmeta["name"])}</option>')
+
+    theme_switcher_html = (
+        '<form method="GET" action="/theme" style="display:inline; margin:0;">'
+        f'<input type="hidden" name="next" value="{html.escape(current_path)}">'
+        '<span style="font-size:10px;">Theme:</span> '
+        f'<select name="set" class="input98" style="font-size:10px; padding:1px 2px;">{"".join(theme_opts)}</select>'
+        '<input type="submit" value="Go" class="btn98-sm" style="margin-left:2px;">'
+        '</form>'
+    )
 
     notice_html = ""
     if msg:
@@ -393,12 +319,71 @@ def render_shell(
     if update_notice:
         update_html = (
             '<tr><td style="padding: 4px 4px 0px 4px;">'
-            '<div class="notice-ok" style="background-color:#FFFACD;">'
+            '<div class="notice-ok" style="background-color:#FFFACD; color:#000000;">'
             f'<img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
             f'<b>Update Available:</b> RetroHub 98 <b>v{html.escape(update_notice["version"])}</b> is ready! '
             '<a href="/admin/settings#updates"><b>View &amp; 1-Click Install in Settings &raquo;</b></a>'
             '</div></td></tr>'
         )
+
+    marquee_html = ""
+    if theme_id == "tripod":
+        marquee_html = (
+            '<tr><td style="padding: 4px 6px 0px 6px;">'
+            '<div class="marquee-bar">'
+            '<marquee scrollamount="3">*** WELCOME TO RETROHUB 98!! CHECK OUT THE NEW GAME LIBRARY &amp; SIGN IN TO AIM!! BEST VIEWED IN IE 5.0 AT 800x600!! ***</marquee>'
+            '</div></td></tr>'
+        )
+
+    tripod_footer_html = ""
+    if theme_id == "tripod":
+        big_digits = _render_led_digits_html(visitor_count, large=True)
+        footer_bar_html = (
+            '<tr><td style="padding: 3px 4px 2px 4px;">'
+            '<table width="100%" cellpadding="0" cellspacing="2" border="0"><tr>'
+            f'<td class="status-cell" width="38%">{status_left}</td>'
+            f'<td class="status-cell" width="24%">{status_mid}</td>'
+            '<td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>)</td>'
+            '</tr></table></td></tr>'
+        )
+        tripod_footer_html = f"""
+  <tr>
+    <td style="padding: 6px 6px 2px 6px;">
+      <div class="group-panel" style="text-align:center; padding:6px;">
+        <table width="100%" cellpadding="4" cellspacing="0" border="0">
+          <tr>
+            <td align="center" valign="middle">
+              <div style="font-size:10px; color:#FFFF00; font-weight:bold; margin-bottom:3px;">You are LAN visitor #</div>
+              <span style="display:inline-block; background-color:#000000; padding:2px; border:2px inset #808080;">{big_digits}</span>
+            </td>
+            <td align="center" valign="middle" style="font-size:10px; color:#00FF00;">
+              <img src="/icons/construction.gif" width="16" height="16" border="0" align="absmiddle" alt="">
+              <b>UNDER CONSTRUCTION</b>
+              <img src="/icons/construction.gif" width="16" height="16" border="0" align="absmiddle" alt=""><br>
+              <span style="color:#CCCCCC;">Best viewed at 800x600</span>
+            </td>
+            <td align="center" valign="middle" nowrap>
+              <img src="/assets/badge_ie5.gif" width="88" height="31" border="0" align="absmiddle" alt="IE 5.0">&nbsp;<img src="/assets/badge_rh98.gif" width="88" height="31" border="0" align="absmiddle" alt="RetroHub 98">&nbsp;<img src="/assets/badge_notepad.gif" width="88" height="31" border="0" align="absmiddle" alt="Notepad">
+            </td>
+          </tr>
+        </table>
+      </div>
+    </td>
+  </tr>"""
+    else:
+        mini_digits = _render_led_digits_html(visitor_count, large=False)
+        footer_bar_html = (
+            '<tr><td style="padding: 3px 4px 2px 4px;">'
+            '<table width="100%" cellpadding="0" cellspacing="2" border="0"><tr>'
+            f'<td class="status-cell" width="32%">{status_left}</td>'
+            f'<td class="status-cell" width="22%">{status_mid}</td>'
+            f'<td class="status-cell" width="18%" align="center" nowrap>Visitors: <span style="background-color:#000000; padding:1px; border:1px solid #666666;">{mini_digits}</span></td>'
+            '<td class="status-cell" width="28%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>)</td>'
+            '</tr></table></td></tr>'
+        )
+
+    body_bg_attr = f' background="/assets/{theme["body_bg_asset"]}"' if theme.get("body_bg_asset") else ""
+    titlebar_html = _render_theme_titlebar(theme_id, page_title)
 
     doc = f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
 <html>
@@ -406,68 +391,47 @@ def render_shell(
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 {extra_head}
 <title>{html.escape(page_title)} - {APP_NAME}</title>
-<link rel="stylesheet" type="text/css" href="/assets/retrohub98.css?v={WIN98_CSS_VER}">
+<link rel="stylesheet" type="text/css" href="/assets/theme-{theme_id}.css?v={css_ver}">
 </head>
-<body bgcolor="#008080" text="#000000" link="#000080" vlink="#800080">
+<body bgcolor="{theme['body_bg']}"{body_bg_attr} text="{theme['body_fg']}" link="{theme['link']}" vlink="{theme['vlink']}">
 
 <center>
-<table width="99%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="#C0C0C0" style="max-width: 1024px;">
+<table width="99%" cellpadding="0" cellspacing="0" border="0" class="win-outer" bgcolor="{theme['outer_bg']}" style="max-width: 1024px;">
 <tr><td>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" class="win-inner">
 
   <!-- Title Bar -->
-  <tr>
-    <td class="titlebar" bgcolor="#000080">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr>
-          <td style="color: #FFFFFF; font-weight: bold; font-size: 12px;">
-            <img src="/icons/computer.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;{html.escape(page_title)} - {APP_NAME} v{__version__}
-          </td>
-          <td align="right" nowrap>
-            <img src="/icons/win_min.gif" width="16" height="14" border="0" align="absmiddle" alt="_"><img src="/icons/win_max.gif" width="16" height="14" border="0" align="absmiddle" alt="[]">&nbsp;<img src="/icons/win_close.gif" width="16" height="14" border="0" align="absmiddle" alt="X">
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
+  {titlebar_html}
 
-  <!-- Ultra-Slim Header Banner -->
+  <!-- Ultra-Slim Header Banner + Per-PC Theme Switcher -->
   <tr>
-    <td class="toolbar" bgcolor="#C0C0C0">
+    <td class="toolbar">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           {logo_cell}
-          <td valign="middle" align="right" style="padding-right: 4px; color: #333333; font-size: 10px;">
-            Address: <b>http://{html.escape(host_display)}/</b> &nbsp;|&nbsp; Vintage IE 5+ Ready
+          <td valign="middle" align="right" style="padding-right: 4px; font-size: 10px;">
+            Address: <b>http://{html.escape(host_display)}/</b> &nbsp;|&nbsp; {theme_switcher_html}
           </td>
         </tr>
       </table>
     </td>
   </tr>
 
-  <!-- Full-Width Win98 Navigation Toolbar -->
+  <!-- Full-Width Navigation Toolbar -->
   <tr>
-    <td class="nav-bar" bgcolor="#C0C0C0">
+    <td class="nav-bar">
       {nav_html}
     </td>
   </tr>
 
+  {marquee_html}
   {update_html}
   {notice_html}
   {body_rows_html}
+  {tripod_footer_html}
 
   <!-- Status Bar -->
-  <tr>
-    <td style="padding: 3px 4px 2px 4px;">
-      <table width="100%" cellpadding="0" cellspacing="2" border="0">
-        <tr>
-          <td class="status-cell" width="36%">{status_left}</td>
-          <td class="status-cell" width="26%">{status_mid}</td>
-          <td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>)</td>
-        </tr>
-      </table>
-    </td>
-  </tr>
+  {footer_bar_html}
 
 </table>
 </td></tr>
@@ -503,6 +467,7 @@ def render_hub_home(
     err=None,
     update_notice=None,
     hub_uptime="0m",
+    games_summary=None,
 ):
     bv_port = int(cfg_data["browservice"].get("port", 8080))
     bv_host = host_display.split(":")[0] if ":" in host_display else lan_ip
@@ -541,7 +506,7 @@ def render_hub_home(
                 f'</td></tr>'
             )
         bm_sections.append(
-            f'<div style="background-color:#DFDFDF; padding:2px 6px; font-weight:bold; border-bottom:1px solid #808080;">{html.escape(cat)}</div>'
+            f'<div class="cat-subhdr">{html.escape(cat)}</div>'
             f'<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:4px;">{"".join(links_li)}</table>'
         )
     bookmarks_html = "".join(bm_sections) or '<div style="padding:8px; color:#808080;"><i>No bookmarks configured.</i></div>'
@@ -623,7 +588,7 @@ def render_hub_home(
                 '<tr>'
                 f'<td valign="middle"><b>{html.escape(weather["location"])}</b> &mdash; {html.escape(weather["condition"])}<br>'
                 f'<span style="font-size:10px; color:#555;">Wind {wind_str} | Humidity {weather["humidity"]}%</span></td>'
-                f'<td valign="middle" align="right" nowrap><span style="font-size:16px; font-weight:bold; color:#000080;">{main_temp}</span></td>'
+                f'<td valign="middle" align="right" nowrap><span class="weather-temp">{main_temp}</span></td>'
                 '</tr>'
                 + forecast_row
                 + '</table></div></div>'
@@ -731,21 +696,21 @@ def render_hub_home(
           <!-- LEFT COLUMN: Bookmarks + Quick File Drop -->
           <td width="49%" valign="top">
 
-            <div class="group-panel" style="margin-bottom: 8px;">
-              <div class="card-title">
+            <div class="left-panel" style="margin-bottom: 8px;">
+              <div class="left-card-title">
                 <img src="/icons/globe.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Web Directory &amp; Bookmarks
               </div>
               <div class="sunken" style="margin-top: 5px;">
                 {bookmarks_html}
               </div>
-              <div style="margin-top: 4px; font-size: 10px; color: #404040;">
+              <div class="muted-text" style="margin-top: 4px; font-size: 10px;">
                 Tip: HTTPS bookmarks open automatically in Chromium Browservice; click <b>BV</b> to open an HTTP link in Browservice.
                 <a href="/admin/settings">Edit bookmarks &raquo;</a>
               </div>
             </div>
 
-            <div class="group-panel" style="margin-bottom: 8px;">
-              <div class="card-title">
+            <div class="left-panel" style="margin-bottom: 8px;">
+              <div class="left-card-title">
                 <img src="/icons/folder.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro File Drop (UPLOAD)
               </div>
               <div style="padding-top: 5px;">
@@ -759,8 +724,8 @@ def render_hub_home(
               </div>
             </div>
 
-            <div class="group-panel">
-              <div class="card-title">
+            <div class="left-panel">
+              <div class="left-card-title">
                 <img src="/icons/clip.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;RetroClip (Shared Clipboard)
               </div>
               <div class="sunken" style="margin-top: 5px; padding: 6px;">
@@ -801,21 +766,28 @@ def render_hub_home(
                   <tr class="row-a">
                     <td class="file-cell">
                       <img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Retro Essentials Depot</b><br>
-                      <span style="font-size:10px; color:#555;">Win98 SE SP3.56, IE6 SP1, NUSB 3.6e, DSClient, 7-Zip, DAEMON Tools, TightVNC, AIM 5.9</span>
+                      <span class="muted-text" style="font-size:10px;">Win98 SE SP3.56, IE6 SP1, NUSB 3.6e, DSClient, 7-Zip, DAEMON Tools, TightVNC, AIM 5.9</span>
                     </td>
                     <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/depot"><b>Essentials &raquo;</b></a></td>
                   </tr>
                   <tr class="row-b">
                     <td class="file-cell">
-                      <img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Ad &amp; Tracker Blocker</b><br>
-                      <span style="font-size:10px; color:#555;">{adblock_status["domain_count"]:,} domains | {'LAN :' + str(adblock_status['port']) if adblock_status['expose_lan'] else 'Localhost (Browservice)'}</span>
+                      <img src="/icons/game.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Retro Game Vault</b><br>
+                      <span class="muted-text" style="font-size:10px;">{(games_summary or {}).get("total", 16)} classic DOS/Win9x titles ({(games_summary or {}).get("cached", 0)} ready on LAN) &bull; Pull any Archive.org URL</span>
                     </td>
-                    <td class="file-cell" align="right" nowrap>{_status_badge(adblock_status["running"] and adblock_status["enabled"])}</td>
+                    <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/games"><b>Game Library &raquo;</b></a></td>
                   </tr>
                   <tr class="row-a">
                     <td class="file-cell">
+                      <img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Ad &amp; Tracker Blocker</b><br>
+                      <span class="muted-text" style="font-size:10px;">{adblock_status["domain_count"]:,} domains | {'LAN :' + str(adblock_status['port']) if adblock_status['expose_lan'] else 'Localhost (Browservice)'}</span>
+                    </td>
+                    <td class="file-cell" align="right" nowrap>{_status_badge(adblock_status["running"] and adblock_status["enabled"])}</td>
+                  </tr>
+                  <tr class="row-b">
+                    <td class="file-cell">
                       <img src="/icons/tool.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>LAN Time (NTP) &amp; Setup</b><br>
-                      <span style="font-size:10px; color:#555;">{html.escape(ntp_status["note"])}</span>
+                      <span class="muted-text" style="font-size:10px;">{html.escape(ntp_status["note"])}</span>
                     </td>
                     <td class="file-cell" align="right" nowrap><a class="btn98-sm" href="/toolbox"><b>Tools &raquo;</b></a></td>
                   </tr>
@@ -1039,12 +1011,12 @@ def render_directory_page(
     body = f"""
   <!-- Address & Recursive Search Bar -->
   <tr>
-    <td bgcolor="#C0C0C0" style="padding: 4px 4px 2px 4px;">
+    <td class="fm-toolbar" style="padding: 4px 4px 2px 4px;">
       <table width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td nowrap style="padding-right: 4px;">{up_btn_html}<a class="btn98" href="{refresh_url}">Refresh</a></td>
           <td nowrap align="right" style="padding-right: 4px;"><b>Address:</b></td>
-          <td class="addr-box" bgcolor="#FFFFFF" width="100%">
+          <td class="addr-box" width="100%">
             <img src="/icons/folder.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;C:\\{breadcrumb_html}
           </td>
           <td nowrap style="padding-left: 6px;">
@@ -1066,7 +1038,7 @@ def render_directory_page(
         <input type="hidden" name="cwd" value="{html.escape(rel_posix)}">
         <input type="hidden" name="sort" value="{html.escape(sort_by)}">
         <input type="hidden" name="order" value="{html.escape(order)}">
-        <table width="100%" cellpadding="2" cellspacing="0" border="0" bgcolor="#C0C0C0" style="margin-bottom: 3px; border-top: 1px solid #FFFFFF; border-left: 1px solid #FFFFFF; border-right: 1px solid #808080; border-bottom: 1px solid #808080;">
+        <table width="100%" cellpadding="2" cellspacing="0" border="0" class="fm-toolbar">
           <tr>
             <td nowrap>
               <b>Selected:</b>
@@ -1084,8 +1056,8 @@ def render_directory_page(
             </td>
           </tr>
         </table>
-        <div class="sunken" style="background-color: #FFFFFF;">
-          <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF">
+        <div class="sunken">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
               <th class="col-hdr" width="22" align="center"><input type="checkbox" title="Select All" onclick="{sel_all_js}"></th>
               <th class="col-hdr" width="48%">{sort_link("name", "Name")}</th>
@@ -2561,6 +2533,7 @@ def render_settings_page(
     packs=None,
     packs_status=None,
     crash_reports=None,
+    visitor_count=0,
     msg=None,
     err=None,
 ):
@@ -2625,6 +2598,12 @@ def render_settings_page(
         sel = " selected" if cur_q == q else ""
         label = "PNG (Lossless)" if q == "PNG" else f"JPEG {q}%"
         qual_opts.append(f'<option value="{q}"{sel}>{label}</option>')
+
+    cur_theme_id = normalize_theme_id(pcfg.get("theme"))
+    portal_theme_opts = [
+        f'<option value="{tid}"{" selected" if tid == cur_theme_id else ""}>{html.escape(THEMES[tid]["name"])}</option>'
+        for tid in THEMES_ORDER
+    ]
 
     raw_feeds = pcfg.get("rss_feeds")
     rss_feeds = list(raw_feeds) if isinstance(raw_feeds, list) else list(DEFAULT_RSS_FEEDS)
@@ -3104,7 +3083,28 @@ def render_settings_page(
                 Max Headlines: <select name="max_headlines" class="input98">{''.join(max_hl_opts)}</select>
               </td>
             </tr>
+            <tr>
+              <td><b>Default Theme:</b></td>
+              <td>
+                <select name="theme" class="input98">{''.join(portal_theme_opts)}</select>
+                <span class="muted-text" style="font-size:10px;">(Each PC can also override locally via the top-right Theme dropdown)</span>
+              </td>
+            </tr>
             <tr><td>&nbsp;</td><td><input type="submit" value="Save Portal Settings" class="btn98"></td></tr>
+          </table>
+        </form>
+
+        <form method="POST" action="/admin/settings/set-counter" style="margin: 4px 0 8px 0; padding: 6px 0; border-top: 1px solid #808080;">
+          <table width="100%" cellpadding="3" cellspacing="0" border="0">
+            <tr>
+              <td width="180"><b>Retro Visitor Counter:</b></td>
+              <td>
+                Current Hits: <b>{int(visitor_count):,}</b> &nbsp;|&nbsp;
+                Set to: <input type="text" name="count" value="{int(visitor_count)}" size="8" class="input98">
+                <input type="submit" value="Update Counter" class="btn98-sm">&nbsp;
+                <input type="submit" name="reset_zero" value="Reset to 0" class="btn98-sm">
+              </td>
+            </tr>
           </table>
         </form>
 
@@ -3731,5 +3731,279 @@ def render_aim_hub_page(
         msg=msg,
         err=err,
     )
+
+
+# ---------------------------------------------------------------------------
+# 10. Retro Game Vault (/games)
+# ---------------------------------------------------------------------------
+def render_games_page(
+    games,
+    counts,
+    games_status,
+    games_dir,
+    host_display,
+    has_banner,
+    platform_filter="all",
+    view_mode="shelf",
+    is_admin=False,
+    msg=None,
+    err=None,
+):
+    pf = (platform_filter or "all").lower()
+    vm = "list" if (view_mode or "shelf").lower() == "list" else "shelf"
+
+    def _fbtn(fid, label):
+        cls = "btn98-active" if pf == fid else "btn98-sm"
+        return f'<a class="{cls}" href="/games?filter={fid}&amp;view={vm}">{label}</a>'
+
+    def _vbtn(vid, label):
+        cls = "btn98-active" if vm == vid else "btn98-sm"
+        return f'<a class="{cls}" href="/games?filter={pf}&amp;view={vid}">{label}</a>'
+
+    active = games_status.get("active")
+    queue = games_status.get("queue") or []
+    completed = games_status.get("completed") or []
+    failed = games_status.get("failed") or []
+    busy = bool(games_status.get("busy"))
+
+    status_banner = ""
+    if active or queue or completed or failed:
+        parts = []
+        if active:
+            apct = max(0, min(100, int(active.get("pct", 0))))
+            aspd = f" | {int(active['speed_bps'] / 1024)} KB/s" if active.get("speed_bps") else ""
+            asz = (
+                f"{format_size(active.get('downloaded', 0))} / {format_size(active.get('total', 0))}"
+                if active.get("total")
+                else format_size(active.get("downloaded", 0))
+            )
+            parts.append(
+                f'<div><b>{html.escape(active.get("stage", "downloading")).upper()}:</b> '
+                f'{html.escape(active.get("title", ""))} &mdash; {asz} ({apct}%){aspd}</div>'
+                '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="margin:4px 0; height:14px;"><tr>'
+                f'<td width="{max(2, apct)}%" class="progress-fill">{apct}%</td>'
+                f'<td width="{max(0, 100 - max(2, apct))}%" class="progress-rem">&nbsp;</td>'
+                '</tr></table>'
+            )
+        if queue:
+            ql = ", ".join(html.escape(q["title"]) for q in queue[:5])
+            if len(queue) > 5:
+                ql += f" (+{len(queue) - 5} more)"
+            parts.append(f'<div style="font-size:10px;"><b>Queued ({len(queue)}):</b> {ql}</div>')
+        if completed:
+            parts.append(f'<div class="badge-on" style="margin-top:2px;">Ready on LAN: {html.escape(", ".join(completed[-5:]))}</div>')
+        for fl in failed[-3:]:
+            parts.append(f'<div class="badge-off" style="margin-top:2px;">Failed ({html.escape(fl.get("title", ""))}): {html.escape(fl.get("error", ""))}</div>')
+
+        ctrl_html = f'<a class="btn98-sm" href="/games?filter={pf}&amp;view={vm}">Refresh</a>'
+        if active or queue:
+            ctrl_html += (
+                '&nbsp;<form method="POST" action="/games/cancel" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                '<input type="submit" value="Cancel Downloads" class="btn98-danger" style="font-size:10px; padding:1px 6px;">'
+                '</form>'
+            )
+        poll_js = ""
+        if busy:
+            poll_js = f"""
+<script type="text/javascript">
+(function(){{
+  if (!window.fetch) return;
+  var t = setInterval(function(){{
+    fetch("/games/status", {{cache:"no-store"}})
+      .then(function(r){{ return r.ok ? r.json() : null; }})
+      .then(function(st){{
+        if (!st) return;
+        var el = document.getElementById("games-live-box");
+        if (!el) return;
+        if (st.active) {{
+          var a = st.active;
+          var pct = Math.max(0, Math.min(100, parseInt(a.pct||0, 10)));
+          var spd = a.speed_bps ? (" | " + Math.round(a.speed_bps/1024) + " KB/s") : "";
+          el.innerHTML = "<b>" + String(a.stage||"downloading").toUpperCase() + ":</b> " + String(a.title||"").replace(/&/g,"&amp;").replace(/</g,"&lt;") + " (" + pct + "%)" + spd;
+        }} else if (!st.busy) {{
+          clearInterval(t);
+          window.location.replace("/games?filter={pf}&view={vm}");
+        }}
+      }}).catch(function(){{}});
+  }}, 2000);
+}})();
+</script>"""
+        status_banner = (
+            '<div class="notice-ok" style="margin-bottom:8px;">'
+            f'<div id="games-live-box">{"".join(parts)}</div>'
+            f'<div style="margin-top:4px;">{ctrl_html}</div>'
+            f'{poll_js}'
+            '</div>'
+        )
+
+    def _game_actions_html(g):
+        gid = html.escape(g["id"])
+        btns = []
+        if g.get("is_active"):
+            btns.append(f'<span class="tag-pill">Downloading {int(g.get("active_pct", 0))}%</span>')
+            btns.append(
+                '<form method="POST" action="/games/cancel" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="game_id" value="{gid}">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                '<input type="submit" value="Cancel" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
+            )
+        elif g.get("queue_pos"):
+            btns.append(f'<span class="tag-pill">Queued #{int(g["queue_pos"])}</span>')
+            btns.append(
+                '<form method="POST" action="/games/cancel" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="game_id" value="{gid}">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                '<input type="submit" value="Unqueue" class="btn98-sm"></form>'
+            )
+        elif g.get("installed"):
+            dl_files = g.get("download_files") or []
+            if len(dl_files) > 1:
+                btns.append(f'<a class="btn98-primary" href="/games/download-zip/{gid}">Download All (.zip)</a>')
+            for df in dl_files:
+                lbl = f'Download {html.escape(g.get("format_label", "File"))}' if len(dl_files) == 1 else html.escape(df["filename"])
+                btns.append(f'<a class="{"btn98-primary" if len(dl_files) == 1 else "btn98-sm"}" href="{html.escape(df["url"])}">{lbl}</a>')
+        else:
+            btns.append(
+                '<form method="POST" action="/games/pull" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="game_id" value="{gid}">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                '<input type="submit" value="Pull from Archive.org" class="btn98-primary"></form>'
+            )
+
+        if g.get("play_url"):
+            btns.append(f'<a class="btn98-sm" href="{html.escape(g["play_url"])}" target="_blank">Play in Browservice</a>')
+
+        if g.get("installed") or g.get("is_custom"):
+            rm_title = "Remove (Admin)" if not is_admin else "Remove"
+            btns.append(
+                '<form method="POST" action="/admin/games/remove" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="game_id" value="{gid}">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                f'<input type="submit" value="{rm_title}" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
+            )
+        return " ".join(btns)
+
+    if vm == "shelf":
+        if not games:
+            content_html = '<div class="sunken muted-text" style="padding:12px; text-align:center;"><i>No games match this filter. Try switching to All or import an Archive.org URL above!</i></div>'
+        else:
+            card_rows = []
+            for idx in range(0, len(games), 2):
+                pair = [games[idx], games[idx + 1] if idx + 1 < len(games) else None]
+                cells = []
+                for g in pair:
+                    if g is None:
+                        cells.append('<td width="50%">&nbsp;</td>')
+                        continue
+                    gid = html.escape(g["id"])
+                    thumb_src = f"/games/thumb/{gid}" if g.get("archive_id") else "/icons/game.gif"
+                    st_badge = '<span class="badge-on">READY ON LAN</span>' if g.get("installed") else '<span class="muted-text">On Archive.org</span>'
+                    src_link = (
+                        f' &bull; <a href="/go-web?url={urllib.parse.quote(g["archive_url"], safe="")}" target="_blank">Archive.org</a>'
+                        if g.get("archive_url")
+                        else f' &bull; {html.escape(g.get("source", "Local"))}'
+                    )
+                    cells.append(
+                        f'<td width="50%" valign="top" style="padding:3px;">'
+                        f'<div class="sunken" style="padding:6px;">'
+                        f'<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                        f'<td width="70" valign="top" style="padding-right:6px;">'
+                        f'<img src="{thumb_src}" width="64" height="64" border="1" alt="{html.escape(g["title"])}">'
+                        f'</td>'
+                        f'<td valign="top">'
+                        f'<div><b>{html.escape(g["title"])}</b> <span class="muted-text">({html.escape(str(g.get("year", "")))})</span></div>'
+                        f'<div style="margin:3px 0;">'
+                        f'<span class="tag-pill">{html.escape(g.get("os_label", "DOS"))}</span> '
+                        f'<span class="tag-pill">{html.escape(g.get("format_label", "ZIP"))} &middot; {format_size(g.get("total_size", 0))}</span> '
+                        f'<span style="font-size:10px;">{st_badge}{src_link}</span>'
+                        f'</div>'
+                        f'<div class="muted-text" style="font-size:10px; margin-bottom:5px;">{html.escape(g.get("install_hint", ""))}</div>'
+                        f'<div>{_game_actions_html(g)}</div>'
+                        f'</td></tr></table></div></td>'
+                    )
+                card_rows.append(f'<tr>{"".join(cells)}</tr>')
+            content_html = f'<table width="100%" cellpadding="0" cellspacing="0" border="0">{"".join(card_rows)}</table>'
+    else:
+        list_rows = []
+        for idx, g in enumerate(games):
+            cls = "row-a" if idx % 2 == 0 else "row-b"
+            st_badge = '<span class="badge-on">Ready</span>' if g.get("installed") else '<span class="muted-text">Remote</span>'
+            list_rows.append(
+                f'<tr class="{cls}">'
+                f'<td class="file-cell"><img src="/icons/game.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>{html.escape(g["title"])}</b> <span class="muted-text">({html.escape(str(g.get("year", "")))})</span></td>'
+                f'<td class="file-cell" nowrap><span class="tag-pill">{html.escape(g.get("os_label", "DOS"))}</span></td>'
+                f'<td class="file-cell" nowrap>{html.escape(g.get("format_label", "ZIP"))} &middot; {format_size(g.get("total_size", 0))}</td>'
+                f'<td class="file-cell" nowrap>{st_badge}</td>'
+                f'<td class="file-cell" align="right" nowrap>{_game_actions_html(g)}</td>'
+                f'</tr>'
+            )
+        if not list_rows:
+            list_rows.append('<tr><td colspan="5" class="file-cell" align="center"><i>No games match this filter.</i></td></tr>')
+        content_html = (
+            '<div class="sunken"><table width="100%" cellpadding="0" cellspacing="0" border="0">'
+            '<tr><th class="col-hdr">Game</th><th class="col-hdr">Platform</th><th class="col-hdr">Format / Size</th><th class="col-hdr">Status</th><th class="col-hdr" style="text-align:right;">Actions</th></tr>'
+            + "".join(list_rows)
+            + '</table></div>'
+        )
+
+    body = f"""
+  <tr>
+    <td style="padding: 6px;">
+      {status_banner}
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title">
+          <img src="/icons/game.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Game Vault &mdash; Archive.org &amp; Local <code>games/</code>
+        </div>
+        <div style="padding: 6px 2px 2px 2px;">
+          <form method="POST" action="/games/import" style="margin: 0 0 4px 0;">
+            <input type="hidden" name="filter" value="{html.escape(pf)}">
+            <input type="hidden" name="view" value="{html.escape(vm)}">
+            <b>Add Game from Archive.org URL:</b>&nbsp;
+            <input type="text" name="archive_url" placeholder="https://archive.org/details/..." size="42" class="input98">&nbsp;
+            <input type="submit" value="Import &amp; Pull" class="btn98-primary">
+          </form>
+          <div class="muted-text" style="font-size:10px;">
+            Any LAN PC can pull Archive.org games or import URLs (Admin login required to delete). Drop local <code>.zip</code> / <code>.iso</code> files directly in <code>{html.escape(games_dir)}</code> to auto-list them.
+          </div>
+        </div>
+      </div>
+
+      <div class="group-panel">
+        <table width="100%" cellpadding="2" cellspacing="0" border="0" style="margin-bottom: 5px;">
+          <tr>
+            <td>
+              {_fbtn("all", f"All ({counts.get('all', 0)})")}
+              {_fbtn("msdos", f"MS-DOS ({counts.get('msdos', 0)})")}
+              {_fbtn("win9x", f"Win95/98 ({counts.get('win9x', 0)})")}
+              {_fbtn("cached", f"Ready on LAN ({counts.get('cached', 0)})")}
+            </td>
+            <td align="right" nowrap>
+              View: {_vbtn("shelf", "Box-Art Shelf")} {_vbtn("list", "Compact List")}
+            </td>
+          </tr>
+        </table>
+        {content_html}
+      </div>
+    </td>
+  </tr>
+"""
+    return render_shell(
+        "Retro Game Library",
+        "games",
+        body,
+        f"Games Ready: {counts.get('cached', 0)} / {counts.get('all', 0)}",
+        f"Filter: {pf.upper()}",
+        host_display,
+        has_banner=has_banner,
+        msg=msg,
+        err=err,
+    )
+
 
 
