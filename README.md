@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/retrohub98-logo.png" alt="RetroHub 98 — All-in-One Retro PC Hub" width="680">
+  <img src="assets/retrohub98-logo.png" alt="RetroHub 98: All-in-One Retro PC Hub" width="680">
 </p>
 
 <h1 align="center">RetroHub 98</h1>
@@ -11,15 +11,25 @@
 
 ---
 
-## Why RetroHub 98 Is Awesome
+## Why I Built This
 
-Booting up a fresh Windows 98 SE or Windows XP machine shouldn't mean fighting broken TLS websites, hunting down USB drivers on dead links, burning CDs just to copy one installer, or missing classic AIM chat with friends.
+RetroHub 98 was built with love, old-school hands-on PC know-how, and a whole lot of teamwork with **Antigravity**.
+
+I've been using Windows computers since 1998, and over the years I've built up my own bench collection of **Commodore 64, DOS, Windows 98, and Windows XP** machines. Anyone who keeps real vintage hardware running knows the tiny everyday headaches that take the fun out of retro nights: fighting broken HTTPS websites in Internet Explorer 5, shuffling drivers and ZIP files back and forth when USB sticks don't want to cooperate, resetting dead CMOS clocks on every boot, digging around for working Service Packs and 3DMark CD keys, and wishing classic AIM worked across the house again.
+
+I built RetroHub 98 to solve those exact annoyances for my own setup and collection, so turning on an old rig feels quick, cozy, and nostalgic from the very first click.
+
+*- Timothy (`houseofbugs`) / [Digital Forge Systems](https://dfsys.it)*
+
+---
+
+## Why RetroHub 98 Is Awesome
 
 **RetroHub 98** runs quietly on one modern Windows 10/11 PC on your home network and gives every retro PC in the house an instant **IE 5+ Start Page &amp; Retro Swiss-Army Knife**:
 
-- **A Real 90s Portal Start Page (`/`):** Fast, clean, plain-HTTP Windows 98 interface built specifically for vintage Internet Explorer (IE 5.0+, RetroZilla, MyPal) and modern browsers alike — complete with retro bookmarks, local weather, and customizable news headlines.
+- **A Real 90s Portal Start Page (`/`):** Fast, clean, plain-HTTP Windows 98 interface built specifically for vintage Internet Explorer (IE 5.0+, RetroZilla, MyPal) and modern browsers alike, complete with retro bookmarks, local weather, and customizable news headlines.
 - **Browse the Modern Web from IE 5:** Built-in **Browservice** lets your retro PC search Google and open modern HTTPS sites safely inside IE 5 with **90,000+ ads &amp; trackers blocked automatically** so pages load fast and clean.
-- **Instant File Transfers Without Floppies or USB Drives (`/files/`):** Drop installers, games, drivers, or ZIP files from your modern PC straight into `UPLOAD/` and grab them immediately from your Win98 rig — or send files back the other way. Unzip archives, edit config files, check hashes, or let your modern PC fetch HTTPS links for your retro PC.
+- **Instant File Transfers Without Floppies or USB Drives (`/files/`):** Drop installers, games, drivers, or ZIP files from your modern PC straight into `UPLOAD/` and grab them immediately from your Win98 rig (or send files back the other way). Unzip archives, edit config files, check hashes, or let your modern PC fetch HTTPS links for your retro PC.
 - **Retro Essentials Software Depot (`/depot`):** Ready-to-click installers for **NUSB 3.6e USB drivers**, **Windows 98 SE SP 3.56**, **Windows XP SP3**, **DirectX 9.0c**, **7-Zip**, **DAEMON Tools**, **TightVNC**, **3DMark 99/2000/2001 SE** (with freeware keys!), and optional **Microsoft Plus! 98 / XP** &amp; **PartitionMagic 8.0** ISO packs with clear install-order tips.
 - **Private LAN AIM Chat (`/aim`):** Built-in classic **AIM &amp; ICQ** server! Sign up for screen names right from the browser, download our patched **AIM 5.9** installer (auto-discovers your server on Win95 through Win11), and message across every computer on your desk.
 - **Handy Retro Quality-of-Life Extras:** Share product keys &amp; commands across PCs with **RetroClip** (`/clip`), fix dead CMOS battery clocks in one click on **Windows 98 &amp; XP** (`/toolbox`), set IE's homepage in one click, and manage everything (feeds, bookmarks, packs, AIM accounts, updates) from a password-protected **Admin Panel**.
@@ -28,48 +38,48 @@ Booting up a fresh Windows 98 SE or Windows XP machine shouldn't mean fighting b
 
 ## Live Windows 98 SE Showcase
 
-Every screenshot below was captured straight from a real **Windows 98 SE** PC running **Internet Explorer 5.0** on the LAN — zero plugins, zero certificate warnings, and zero script errors.
+Every screenshot below was captured straight from a real **Windows 98 SE** PC running **Internet Explorer 5.0** on the LAN: zero plugins, zero certificate warnings, and zero script errors.
 
 <p align="center">
   <img src="docs/screenshots/win98-start-page.png" alt="RetroHub 98 Start Page running natively in Internet Explorer 5.0 on Windows 98 SE" width="820"><br>
-  <em>Classic 2-column Start Page running in IE 5.0 on Windows 98 SE — modern search, retro bookmarks, weather, and customizable headlines</em>
+  <em>Classic 2-column Start Page running in IE 5.0 on Windows 98 SE: modern search, retro bookmarks, weather, and customizable headlines</em>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-start-page-services.png"><img src="docs/screenshots/win98-start-page-services.png" alt="RetroHub 98 LAN Services, File Drop, RetroClip, Live Online AIM Users, and Dashboard Footer" width="100%"></a><br>
-      <sub><b>Live LAN Services &amp; Online AIM Friends</b> — See who's signed on, quick-open File Drop &amp; RetroClip, and watch ad-block &amp; uptime stats live in the footer</sub>
+      <sub><b>Live LAN Services &amp; Online AIM Friends:</b> See who's signed on, quick-open File Drop &amp; RetroClip, and watch ad-block &amp; uptime stats live in the footer.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-file-manager.png"><img src="docs/screenshots/win98-file-manager.png" alt="RetroHub 98 Explorer File Manager on Windows 98 SE IE 5" width="100%"></a><br>
-      <sub><b>Windows 98 File Manager (<code>/files/</code>)</b> — Upload, rename, move, copy, unzip, search, edit config files, and fetch modern web links straight to your retro PC</sub>
+      <sub><b>Windows 98 File Manager (<code>/files/</code>):</b> Upload, rename, move, copy, unzip, search, edit config files, and fetch modern web links straight to your retro PC.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-essentials-depot.png"><img src="docs/screenshots/win98-essentials-depot.png" alt="Retro Essentials Depot on Windows 98 SE IE 5" width="100%"></a><br>
-      <sub><b>Retro Essentials Depot (<code>/depot</code>)</b> — First-boot USB drivers, Service Packs, Prerequisite reminders, and OS filters</sub>
+      <sub><b>Retro Essentials Depot (<code>/depot</code>):</b> First-boot USB drivers, Service Packs, Prerequisite reminders, and OS filters.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-essentials-keys.png"><img src="docs/screenshots/win98-essentials-keys.png" alt="3DMark Freeware Keys and Plus! 98 CD Key in Retro Essentials Depot" width="100%"></a><br>
-      <sub><b>Benchmarks &amp; Classic Plus! Packs</b> — 3DMark99/2000/2001 SE freeware keys and classic Plus! 98 / XP / PartitionMagic CD keys highlighted right next to the downloads</sub>
+      <sub><b>Benchmarks &amp; Classic Plus! Packs:</b> 3DMark99/2000/2001 SE freeware keys and classic Plus! 98 / XP / PartitionMagic CD keys highlighted right next to the downloads.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-aim-hub.png"><img src="docs/screenshots/win98-aim-hub.png" alt="LAN AIM Sign-Up and Patched AIM 5.9 Download Hub on Windows 98 SE" width="100%"></a><br>
-      <sub><b>AIM Sign-Up &amp; Client Hub (<code>/aim</code>)</b> — Create screen names in seconds and grab our patched Win95&ndash;Win11 AIM 5.9 installer</sub>
+      <sub><b>AIM Sign-Up &amp; Client Hub (<code>/aim</code>):</b> Create screen names in seconds and grab our patched Win95&ndash;Win11 AIM 5.9 installer.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-toolbox.png"><img src="docs/screenshots/win98-toolbox.png" alt="Retro Toolbox showing 1-click Homepage setup, Win98 and WinXP Clock Sync, and Speed Tests" width="100%"></a><br>
-      <sub><b>Retro Toolbox (<code>/toolbox</code>)</b> — 1-click IE Homepage setup, Win98 &amp; WinXP dead-CMOS clock sync scripts, and LAN speed tests</sub>
+      <sub><b>Retro Toolbox (<code>/toolbox</code>):</b> 1-click IE Homepage setup, Win98 &amp; WinXP dead-CMOS clock sync scripts, and LAN speed tests.</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
       <a href="docs/screenshots/aim-oscar-autodiscover-win98.png"><img src="docs/screenshots/aim-oscar-autodiscover-win98.png" alt="Patched AIM 5.9 OSCAR Server Auto-Discovery Wizard on Windows 98 SE" width="420"></a><br>
-      <sub><b>Zero-Config AIM Auto-Discovery</b> — After installing AIM 5.9, the setup wizard automatically finds your RetroHub 98 chat server on the LAN</sub>
+      <sub><b>Zero-Config AIM Auto-Discovery:</b> After installing AIM 5.9, the setup wizard automatically finds your RetroHub 98 chat server on the LAN.</sub>
     </td>
   </tr>
 </table>
@@ -80,17 +90,17 @@ Every screenshot below was captured straight from a real **Windows 98 SE** PC ru
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-admin-aim.png"><img src="docs/screenshots/win98-admin-aim.png" alt="RetroHub 98 AIM Admin Control Panel on Windows 98 SE IE 5" width="100%"></a><br>
-      <sub><b>AIM &amp; ICQ Control Panel</b> — Manage accounts, see online users, open chat rooms, or send broadcast popups to everyone online</sub>
+      <sub><b>AIM &amp; ICQ Control Panel:</b> Manage accounts, see online users, open chat rooms, or send broadcast popups to everyone online.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-admin-settings.png"><img src="docs/screenshots/win98-admin-settings.png" alt="RetroHub 98 Settings showing 1-click Updater and Optional Essentials Pack Manager" width="100%"></a><br>
-      <sub><b>Settings, 1-Click Updates &amp; Pack Manager</b> — Check for fresh RetroHub + Chromium builds and download optional Win98/XP/Plus! packs in the background</sub>
+      <sub><b>Settings, 1-Click Updates &amp; Pack Manager:</b> Check for fresh RetroHub + Chromium builds and download optional Win98/XP/Plus! packs in the background.</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
       <a href="docs/screenshots/win98-admin-settings-feeds.png"><img src="docs/screenshots/win98-admin-settings-feeds.png" alt="Today's Headlines RSS Feed Manager and Bookmark Editor in Admin Settings" width="760"></a><br>
-      <sub><b>Headlines &amp; Bookmarks Editor</b> — Add custom RSS news feeds, 1-click presets (Slashdot, Hackaday, BBC, NPR, HN, Ars), reorder feeds, and customize bookmarks</sub>
+      <sub><b>Headlines &amp; Bookmarks Editor:</b> Add custom RSS news feeds, 1-click presets (Slashdot, Hackaday, BBC, NPR, HN, Ars), reorder feeds, and customize bookmarks.</sub>
     </td>
   </tr>
 </table>
@@ -107,7 +117,7 @@ Every screenshot below was captured straight from a real **Windows 98 SE** PC ru
 
 ## Home Network Note
 
-RetroHub 98 is designed for your **trusted home or lab network** so old PCs without modern encryption can connect effortlessly. By default, only devices on your local network or VPN can reach it, and the Admin tabs (**AIM Admin** and **Settings**) are locked behind a password (default **`P4ssw0rd`** — click **Settings** to change it right away!). Don't forward these ports to the public internet.
+RetroHub 98 is designed for your **trusted home or lab network** so old PCs without modern encryption can connect effortlessly. By default, only devices on your local network or VPN can reach it, and the Admin tabs (**AIM Admin** and **Settings**) are locked behind a password (default **`P4ssw0rd`**, click **Settings** to change it right away!). Don't forward these ports to the public internet.
 
 ---
 
@@ -151,7 +161,7 @@ Patched AIM 5.9 source and build tooling live in [`tools/aim59-patch/`](tools/ai
 
 ## Credits &amp; Licenses
 
-- **RetroHub 98** — Copyright &copy; 2026 **Digital Forge Systems** ([dfsys.it](https://dfsys.it)), released under the [MIT License](LICENSE).
+- **RetroHub 98:** Copyright &copy; 2026 **Digital Forge Systems** ([dfsys.it](https://dfsys.it)), released under the [MIT License](LICENSE).
 - Powered by [**Browservice**](https://github.com/ttalvitie/browservice) (MIT License) by Topi Talvitie and [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (MIT License) by mk6i and contributors.
 - AdBlock hostlists compiled from **Peter Lowe's Ad and tracking server list** and **StevenBlack's Unified Hosts** (MIT License).
 - **Retro Essentials Depot Credits:** **Phil's Computer Lab** &amp; **Gape / PROBLEMCHYLD** (Win98 SE SP 3.56), **Maximus-Decim** (NUSB 3.6e), **Igor Pavlov** (7-Zip 9.20), **TightVNC Group** (TightVNC 1.3.10), **Legacy Update**, **Feodor2** (MyPal 78), **abbodi1406** (VC++ AIO), **UL / Futuremark** (legacy 3DMark freeware), **CPUID**, **Irfan Skiljan**, **VideoLAN**, **Simon Tatham** (PuTTY), **DT Soft**, **Nullsoft**, **America Online**, and **Microsoft**.
