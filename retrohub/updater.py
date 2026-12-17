@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 from . import APP_NAME, __version__
+from .config import create_compat_ssl_context
 
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -146,7 +147,7 @@ class AutoUpdater:
                 "Accept": "application/json",
             },
         )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=create_compat_ssl_context()) as r:
             return json.loads(r.read().decode("utf-8", errors="replace"))
 
     def _normalize_manifest(self, data, source_url):
@@ -185,7 +186,7 @@ class AutoUpdater:
             if checksum_url and dl_url:
                 try:
                     req = urllib.request.Request(checksum_url, headers={"User-Agent": f"RetroHub98/{__version__}"})
-                    with urllib.request.urlopen(req, timeout=8) as r:
+                    with urllib.request.urlopen(req, timeout=8, context=create_compat_ssl_context()) as r:
                         cs_txt = r.read().decode("utf-8", errors="ignore")
                     exe_name = os.path.basename(dl_url).lower()
                     for line in cs_txt.splitlines():
@@ -302,7 +303,7 @@ class AutoUpdater:
             req = urllib.request.Request(url, headers={"User-Agent": f"RetroHub98/{__version__}"})
             hasher = hashlib.sha256()
             downloaded = 0
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=30, context=create_compat_ssl_context()) as resp:
                 total = int(resp.headers.get("Content-Length") or info.get("size_bytes") or 0)
                 with open(dest_path, "wb") as f:
                     while True:

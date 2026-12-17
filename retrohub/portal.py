@@ -94,8 +94,10 @@ class PortalDataCache:
         self._refreshing_news = False
 
     def _http_get_json(self, url, timeout=7):
+        from .config import create_compat_ssl_context
+
         req = urllib.request.Request(url, headers={"User-Agent": "RetroHub98/1.0"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=create_compat_ssl_context()) as r:
             return json.loads(r.read().decode("utf-8", errors="replace"))
 
     def _fetch_weather_sync(self, loc_query):
@@ -249,11 +251,14 @@ class PortalDataCache:
                 self._refreshing_weather = False
 
     def _fetch_news_sync(self, feeds):
-        from .config import validate_outbound_fetch_target
+        from .config import create_compat_ssl_context, validate_outbound_fetch_target
 
         api_port = int(self.cfg.get_all().get("oscar", {}).get("api_port", 8085) or 8085)
         blocked_ports = (api_port,)
-        opener = urllib.request.build_opener(_SafeRSSRedirectHandler(blocked_ports=blocked_ports))
+        opener = urllib.request.build_opener(
+            _SafeRSSRedirectHandler(blocked_ports=blocked_ports),
+            urllib.request.HTTPSHandler(context=create_compat_ssl_context()),
+        )
         per_feed_lists = []
         for feed in feeds[:10]:
             name = (feed.get("name") or "News").strip() or "News"

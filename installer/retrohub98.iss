@@ -2,7 +2,7 @@
 ; Published by Digital Forge Systems (https://dfsys.it)
 
 #define MyAppName "RetroHub 98"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Digital Forge Systems"
 #define MyAppURL "https://dfsys.it"
 #define MyAppExeName "RetroHub98.exe"

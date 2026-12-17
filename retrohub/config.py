@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -304,6 +305,19 @@ def validate_custom_upload_dir(raw_path, config_store):
 
 def get_primary_lan_ip():
     return get_lan_ips()[0]
+
+
+def create_compat_ssl_context():
+    """Return a verified TLS context compatible with real-world Windows cert stores on Python 3.13+.
+
+    Python 3.13 enables OpenSSL VERIFY_X509_STRICT by default, which rejects legitimate CA chains
+    (such as Archive.org / older Windows store roots) whose Basic Constraints aren't marked critical.
+    Clearing only VERIFY_X509_STRICT keeps full chain, signature, expiry, and hostname verification on.
+    """
+    ctx = ssl.create_default_context()
+    if hasattr(ssl, "VERIFY_X509_STRICT"):
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
 
 
 def format_hub_url(host, port):

@@ -977,7 +977,11 @@ class UrlFetchManager:
         try:
             blocked_ports = self._blocked_ports()
             validate_outbound_fetch_target(url, blocked_ports=blocked_ports)
-            opener = urllib.request.build_opener(_SafeRedirectHandler(blocked_ports=blocked_ports))
+            from .config import create_compat_ssl_context
+            opener = urllib.request.build_opener(
+                _SafeRedirectHandler(blocked_ports=blocked_ports),
+                urllib.request.HTTPSHandler(context=create_compat_ssl_context()),
+            )
             req = urllib.request.Request(
                 url,
                 headers={

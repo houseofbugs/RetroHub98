@@ -11,6 +11,7 @@ import urllib.request
 import zipfile
 
 from . import __version__
+from .config import create_compat_ssl_context
 
 DEFAULT_PACKS_MANIFEST_URL = (
     "https://github.com/houseofbugs/RetroHub98/releases/download/essentials-v1/packs-manifest.json"
@@ -204,7 +205,7 @@ class EssentialsPackManager:
             return False, "No packs manifest URL configured."
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"RetroHub98/{__version__}"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with urllib.request.urlopen(req, timeout=15, context=create_compat_ssl_context()) as r:
                 data = json.loads(r.read().decode("utf-8", errors="replace"))
             packs = data.get("packs")
             if not isinstance(packs, list) or not packs:
@@ -414,7 +415,7 @@ class EssentialsPackManager:
 
             try:
                 req = urllib.request.Request(url, headers=headers)
-                with urllib.request.urlopen(req, timeout=90) as resp:
+                with urllib.request.urlopen(req, timeout=90, context=create_compat_ssl_context()) as resp:
                     status = getattr(resp, "status", 200)
                     if use_range and status == 206:
                         mode = "ab"

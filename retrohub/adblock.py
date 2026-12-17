@@ -89,10 +89,13 @@ class AdBlockEngine:
 
     def update_from_web(self):
         """Download fresh Peter Lowe + StevenBlack lists over HTTPS and hot-reload."""
+        from .config import create_compat_ssl_context
+
+        ssl_ctx = create_compat_ssl_context()
         domains = set()
         for _, url in BLOCKLIST_SOURCES:
             req = urllib.request.Request(url, headers={"User-Agent": "RetroHub98/1.0"})
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=25, context=ssl_ctx) as r:
                 text = r.read().decode("utf-8", errors="ignore")
             for line in text.splitlines():
                 line = line.strip()
