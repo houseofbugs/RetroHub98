@@ -111,8 +111,9 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""RetroHub 98
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""RetroHub 98 - AdBlock LAN Proxy (TCP 8086)"" dir=in action=allow protocol=TCP localport=8086 profile=private,domain"; Flags: runhidden; Tasks: firewall
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""RetroHub 98 - AIM OSCAR (TCP 5190,9898)"" dir=in action=allow protocol=TCP localport=5190,9898 profile=private,domain"; Flags: runhidden; Tasks: firewall
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""RetroHub 98 - Legacy ICQ & NTP (UDP 4000,123)"" dir=in action=allow protocol=UDP localport=4000,123 profile=private,domain"; Flags: runhidden; Tasks: firewall
-; Launch RetroHub 98 after installation
+; Launch RetroHub 98 after installation (interactive vs silent auto-update)
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--open-browser"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Relaunch {#MyAppName} after silent update"; Flags: nowait skipifnotsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /IM RetroHub98.exe"; Flags: runhidden; RunOnceId: "KillRetroHub"

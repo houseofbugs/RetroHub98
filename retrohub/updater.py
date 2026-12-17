@@ -345,19 +345,19 @@ class AutoUpdater:
                 self.progress_text = "Launching silent installer and restarting RetroHub 98..."
 
             # Build a tiny detached .cmd launcher so Inno Setup waits 2s for RetroHub98 to exit cleanly,
-            # installs silently in place, and restarts the newly installed RetroHub98.exe!
+            # installs silently in place, and ensures RetroHub98.exe is running afterward!
             install_exe = os.path.join(self.cfg.app_dir, "RetroHub98.exe")
             launcher_cmd = os.path.join(dest_dir, "apply_update.cmd")
             with open(launcher_cmd, "w", encoding="ascii") as f:
                 f.write("@echo off\r\n")
                 f.write("ping -n 3 127.0.0.1 >nul\r\n")
-                f.write(f'"{dest_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP-\r\n')
-                f.write("ping -n 2 127.0.0.1 >nul\r\n")
-                f.write(f'if exist "{install_exe}" start "" "{install_exe}"\r\n')
+                f.write(f'start "" /wait "{dest_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP-\r\n')
+                f.write("ping -n 3 127.0.0.1 >nul\r\n")
+                f.write(f'if exist "{install_exe}" (tasklist /FI "IMAGENAME eq RetroHub98.exe" | find /I "RetroHub98.exe" >nul || start "" "{install_exe}")\r\n')
 
             subprocess.Popen(
                 ["cmd.exe", "/c", launcher_cmd],
-                creationflags=CREATE_NO_WINDOW | 0x00000008,  # DETACHED_PROCESS
+                creationflags=CREATE_NO_WINDOW | 0x00000008 | 0x00000200,  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
                 close_fds=True,
             )
 
