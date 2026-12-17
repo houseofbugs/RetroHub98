@@ -18,6 +18,7 @@ import time
 import urllib.parse
 
 from . import APP_NAME, __version__
+from .backup import create_backup_zip, parse_multipart_small, restore_backup_zip
 from .config import (
     format_hub_url,
     get_primary_lan_ip,
@@ -1201,6 +1202,24 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_admin_html(page, send_body=send_body)
                 return
 
+            if raw_path == "/admin/settings/backup/download":
+                try:
+                    zbytes, zname = create_backup_zip(self.server.cfg)
+                except Exception as exc:
+                    self._redirect_with_flash("/admin/settings#backup", err=f"Backup failed: {exc}")
+                    return
+                self._send_bytes(
+                    200,
+                    "application/zip",
+                    zbytes,
+                    {
+                        "Content-Disposition": f'attachment; filename="{zname}"',
+                        "Cache-Control": "no-cache, no-store, must-revalidate",
+                    },
+                    send_body=send_body,
+                )
+                return
+
             if raw_path.startswith("/admin/crash-report/"):
                 fname = raw_path[len("/admin/crash-report/"):].strip("/")
                 if not re.fullmatch(r"[A-Za-z0-9._-]+\.txt", fname):
@@ -1785,6 +1804,48 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 q_next = urllib.parse.quote(nxt, safe="")
                 q_err = urllib.parse.quote("Incorrect password. Please try again.")
                 self._send_redirect(f"/admin/login?next={q_next}&err={q_err}")
+            return
+
+        # Admin Backup Restore (multipart/form-data, auth + CSRF protected)
+        if raw_path == "/admin/settings/backup/restore":
+            if not self._check_admin_auth():
+                return
+            try:
+                clen = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                clen = 0
+            ctype = self.headers.get("Content-Type", "")
+            try:
+                fields, files = parse_multipart_small(self.rfile, clen, ctype)
+            except ValueError as exc:
+                self._redirect_with_flash("/admin/settings#backup", err=str(exc))
+                return
+            sess_tok = self._get_admin_cookie()
+            expected_csrf = self.server.get_csrf_token(sess_tok)
+            got_csrf = (fields.get("csrf_token") or "").strip()
+            if not expected_csrf or not hmac.compare_digest(got_csrf, expected_csrf):
+                self._redirect_with_flash("/admin/settings#backup", err="Session security token expired or missing — please submit the form again.")
+                return
+            up = files.get("backup_file")
+            if not up or not up[1]:
+                self._redirect_with_flash("/admin/settings#backup", err="Please choose a RetroHub 98 backup .zip file first.")
+                return
+            adapt_new_pc = fields.get("adapt_new_pc") == "1"
+            try:
+                msg_text, pw_changed = restore_backup_zip(
+                    up[1],
+                    self.server.cfg,
+                    self.server.services,
+                    self.server.clips,
+                    self.server.portal_cache,
+                    adapt_new_pc=adapt_new_pc,
+                )
+                self.server.invalidate_oscar_summary()
+                if pw_changed:
+                    self.server.revoke_other_admin_sessions(keep_token=sess_tok)
+                self._redirect_with_flash("/admin/settings#backup", msg=msg_text)
+            except Exception as exc:
+                self._redirect_with_flash("/admin/settings#backup", err=f"Restore failed: {exc}")
             return
 
         # Admin POST actions (all CSRF-protected, including /admin/logout)

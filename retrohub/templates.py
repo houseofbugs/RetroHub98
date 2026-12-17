@@ -3175,6 +3175,32 @@ def render_settings_page(
         </form>
       </div>
 
+      <!-- Backup & Migration (Settings, AIM Accounts & Clips) -->
+      <a name="backup"></a>
+      <div class="group-panel" style="margin-bottom: 8px;">
+        <div class="card-title"><img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Backup &amp; PC Migration (Settings, AIM Accounts &amp; RetroClip)</div>
+        <table width="100%" cellpadding="4" cellspacing="0" border="0" style="margin-top: 4px;">
+          <tr>
+            <td width="180" valign="top"><b>Export Full Backup:</b></td>
+            <td>
+              <a href="/admin/settings/backup/download" class="btn98"><b>Download Full Backup (.zip)</b></a><br>
+              <span style="font-size: 10px; color: #444;">Saves all Hub Settings, Bookmarks, RSS Feeds, AdBlock lists, RetroClip notes, and the live <b>Open OSCAR AIM/ICQ database</b> (screen names, passwords, buddy lists &amp; chat rooms) into one small portable ZIP. <i>(Large UPLOAD/ &amp; essentials/ folders are not included.)</i></span>
+            </td>
+          </tr>
+          <tr>
+            <td valign="top" style="padding-top: 6px; border-top: 1px solid #999;"><b>Restore / Migrate:</b></td>
+            <td style="padding-top: 6px; border-top: 1px solid #999;">
+              <form method="POST" action="/admin/settings/backup/restore" enctype="multipart/form-data" style="margin: 0;">
+                <input type="file" name="backup_file" accept=".zip" class="input98">&nbsp;
+                <input type="submit" value="Restore Backup" class="btn98" style="font-weight:bold;"><br>
+                <label style="font-size: 10px;"><input type="checkbox" name="adapt_new_pc" value="1" checked> Adapt for a new PC (auto-detect this PC's LAN IP &amp; default UPLOAD folder)</label><br>
+                <span style="font-size: 10px; color: #555;">Automatically saves a local safety snapshot before restoring and restarts Open OSCAR with your restored AIM accounts.</span>
+              </form>
+            </td>
+          </tr>
+        </table>
+      </div>
+
       <!-- Admin Password -->
       <div class="group-panel" style="margin-bottom: 8px;">
         <div class="card-title"><img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Admin &amp; Portal Settings Password</div>

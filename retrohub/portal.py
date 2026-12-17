@@ -361,6 +361,12 @@ class RetroClipStore:
                         self._clips = data
                 except Exception:
                     self._clips = []
+            else:
+                self._clips = []
+
+    def reload(self):
+        """Reload RetroClip entries from disk after a backup restore."""
+        self._load()
 
     def _save(self):
         with self._lock:

@@ -383,6 +383,23 @@ class ConfigStore:
                 json.dump(self._data, f, indent=2)
             os.replace(tmp, self.config_path)
 
+    def replace_all(self, new_data):
+        """Replace all settings from a restored dictionary, deep-merged safely with defaults."""
+        with self._lock:
+            merged = _deep_merge(DEFAULT_CONFIG, new_data if isinstance(new_data, dict) else {})
+            if not (merged["hub"].get("admin_password") or "").strip():
+                merged["hub"]["admin_password"] = DEFAULT_CONFIG["hub"]["admin_password"]
+            if "lan_only" not in merged["hub"]:
+                merged["hub"]["lan_only"] = True
+            if (merged["portal"].get("temp_unit") or "").upper() not in ("F", "C"):
+                merged["portal"]["temp_unit"] = "F"
+            self._data = merged
+            self.save()
+            os.makedirs(self.get_upload_dir(), exist_ok=True)
+            os.makedirs(self.get_oscar_data_dir(), exist_ok=True)
+            os.makedirs(self.get_browservice_data_dir(), exist_ok=True)
+            os.makedirs(self.get_downloaded_essentials_dir(), exist_ok=True)
+
     def get_all(self):
         with self._lock:
             return copy.deepcopy(self._data)
