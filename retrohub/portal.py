@@ -10,7 +10,6 @@ import xml.etree.ElementTree as ET
 
 DEFAULT_BOOKMARKS = [
     {"category": "Retro Web", "title": "FrogFind (Vintage Search)", "url": "http://frogfind.com/"},
-    {"category": "Retro Web", "title": "Digital Forge Systems", "url": "https://dfsys.it"},
     {"category": "Downloads & Drivers", "title": "VOGONS Vintage Driver Library", "url": "http://vogonsdrivers.com/"},
     {"category": "Downloads & Drivers", "title": "WinWorldPC Software Library", "url": "https://winworldpc.com/library/operating-systems"},
     {"category": "Downloads & Drivers", "title": "Internet Archive Software", "url": "https://archive.org/details/software"},
@@ -266,6 +265,8 @@ class PortalDataCache:
                 req = urllib.request.Request(url, headers={"User-Agent": "RetroHub98/1.0"})
                 with opener.open(req, timeout=6) as r:
                     raw = r.read(512 * 1024)
+                if b"<!entity" in raw.lower():
+                    continue
                 root = ET.fromstring(raw)
                 feed_items = []
                 # RSS 2.0 <item>

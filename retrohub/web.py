@@ -40,6 +40,7 @@ from .files import (
     delete_entries,
     extract_zip_safe,
     folder_stats,
+    format_uptime,
     get_disk_usage,
     get_image_mime,
     is_image_viewable,
@@ -59,7 +60,6 @@ from .icons import ICONS
 from .oscar_api import OscarAdminClient, OscarAPIError
 from .packs import EssentialsPackManager
 from .portal import DEFAULT_RSS_FEEDS, PortalDataCache, RetroClipStore
-from .reader import fetch_reader_image, fetch_reader_page, search_web_ddg
 from .templates import (
     WIN98_CSS_BYTES,
     render_admin_login_page,
@@ -78,7 +78,6 @@ from .templates import (
     render_files_view_page,
     render_hub_home,
     render_packs_progress_page,
-    render_reader_page,
     render_search_results_page,
     render_settings_page,
     render_toolbox_page,
@@ -87,6 +86,7 @@ from .templates import (
 from .updater import validate_update_url
 
 _POST_FORM_RE = re.compile(rb'(<form\b[^>]*\bmethod=["\']?POST["\']?[^>]*>)', re.IGNORECASE)
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.\-]{1,253}(?::\d{1,5})?$")
 
 
 def _make_etag(data):
@@ -110,6 +110,7 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.cfg = config_store
         self.services = service_manager
         self.updater = updater
+        self.started_at = time.time()
         self.oscar_api = OscarAdminClient(config_store)
         self.portal_cache = PortalDataCache(config_store)
         self.clips = RetroClipStore(config_store)
@@ -279,8 +280,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         return self.server._static_cache.get("banner") is not None
 
     def _host_display(self):
-        host = self.headers.get("Host")
-        if host:
+        host = (self.headers.get("Host") or "").strip()
+        if host and _SAFE_HOST_RE.match(host):
             return host
         port = self.server.server_port
         ip = get_primary_lan_ip()
@@ -292,6 +293,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body_bytes)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -476,11 +478,17 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         return files[:6], {"folders": folders, "files": len(files), "total_size": total_size}
 
     def _browservice_goto_url(self, target_url):
-        target_url = (target_url or "").strip()
+        target_url = re.sub(r"[\r\n\x00]", "", str(target_url or "")).strip()
         if not target_url or target_url in ("http://", "https://"):
             target_url = "https://www.google.com/"
         elif "://" not in target_url:
-            target_url = "https://" + target_url
+            if re.match(r"^(javascript|vbscript|data|file|chrome|about):", target_url, re.IGNORECASE):
+                target_url = "https://www.google.com/"
+            else:
+                target_url = "https://" + target_url
+        scheme = urllib.parse.urlsplit(target_url).scheme.lower()
+        if scheme not in ("http", "https"):
+            target_url = "https://www.google.com/"
         bv_port = int(self.server.cfg.get_all()["browservice"].get("port", 8080))
         host_only = self._host_display().split(":")[0]
         return f"http://{host_only}:{bv_port}/goto/{target_url}"
@@ -566,15 +574,6 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_redirect(self._browservice_goto_url(target_url))
             else:
                 self._send_redirect(self._browservice_goto_url("https://www.google.com/"))
-            return
-
-        if raw_path == "/reader-img":
-            img_url = (query.get("url", [""])[0] or "").strip()
-            ctype, data = fetch_reader_image(img_url)
-            if ctype and data:
-                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=3600"}, send_body=send_body)
-            else:
-                self._send_bytes(200, "image/gif", ICONS["file.gif"], send_body=send_body)
             return
 
         # RetroClip Shared Clipboard
@@ -838,6 +837,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
                 update_notice=upd_notice,
+                hub_uptime=format_uptime(time.time() - self.server.started_at),
             )
             self._send_bytes(
                 200,
@@ -1891,6 +1891,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             sn = (form.get("screen_name") or "").strip()
             try:
                 self.server.oscar_api.kick_session(sn)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash(back_aim, msg=f"Disconnected session for '{sn}'.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
@@ -1903,6 +1904,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             try:
                 self.server.oscar_api.create_public_room(name)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash(back_aim, msg=f"Created public room '{name}'.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
@@ -1912,6 +1914,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             name = (form.get("name") or "").strip()
             try:
                 self.server.oscar_api.delete_public_room(name)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash(back_aim, msg=f"Deleted public room '{name}'.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))

@@ -5,192 +5,153 @@
 <h1 align="center">RetroHub 98</h1>
 
 <p align="center">
-  <strong>All-in-One IE 5+ Start Page &amp; LAN Hub for Windows 98 &amp; Windows XP Retro PCs</strong><br>
-  Built &amp; distributed by <a href="https://dfsys.it"><strong>Digital Forge Systems</strong></a> (<code>dfsys.it</code>)
+  <strong>Turn any modern Windows PC into the ultimate home-network hub for your Windows 98 &amp; Windows XP retro rigs.</strong><br>
+  One installer gives your vintage PCs a classic 90s start page, modern web browsing in IE 5+, instant file sharing, a private AIM chat server, and a curated retro software depot.
 </p>
 
 ---
 
-## Live Windows 98 SE Showcase (Real Hardware — IE 5 at 1024&times;768)
+## Why RetroHub 98 Is Awesome
 
-Every browser screenshot below was captured directly from a real **Windows 98 Second Edition** rig (`hak98`) running **Internet Explorer 5.0** over a home LAN — zero modern polyfills, zero TLS errors, and zero JavaScript errors.
+Booting up a fresh Windows 98 SE or Windows XP machine shouldn't mean fighting broken TLS websites, hunting down USB drivers on dead links, burning CDs just to copy one installer, or missing classic AIM chat with friends.
+
+**RetroHub 98** runs quietly on one modern Windows 10/11 PC on your home network and gives every retro PC in the house an instant **IE 5+ Start Page &amp; Retro Swiss-Army Knife**:
+
+- **A Real 90s Portal Start Page (`/`):** Fast, clean, plain-HTTP Windows 98 interface built specifically for vintage Internet Explorer (IE 5.0+, RetroZilla, MyPal) and modern browsers alike — complete with retro bookmarks, local weather, and customizable news headlines.
+- **Browse the Modern Web from IE 5:** Built-in **Browservice** lets your retro PC search Google and open modern HTTPS sites safely inside IE 5 with **90,000+ ads &amp; trackers blocked automatically** so pages load fast and clean.
+- **Instant File Transfers Without Floppies or USB Drives (`/files/`):** Drop installers, games, drivers, or ZIP files from your modern PC straight into `UPLOAD/` and grab them immediately from your Win98 rig — or send files back the other way. Unzip archives, edit config files, check hashes, or let your modern PC fetch HTTPS links for your retro PC.
+- **Retro Essentials Software Depot (`/depot`):** Ready-to-click installers for **NUSB 3.6e USB drivers**, **Windows 98 SE SP 3.56**, **Windows XP SP3**, **DirectX 9.0c**, **7-Zip**, **DAEMON Tools**, **TightVNC**, **3DMark 99/2000/2001 SE** (with freeware keys!), and optional **Microsoft Plus! 98 / XP** &amp; **PartitionMagic 8.0** ISO packs with clear install-order tips.
+- **Private LAN AIM Chat (`/aim`):** Built-in classic **AIM &amp; ICQ** server! Sign up for screen names right from the browser, download our patched **AIM 5.9** installer (auto-discovers your server on Win95 through Win11), and message across every computer on your desk.
+- **Handy Retro Quality-of-Life Extras:** Share product keys &amp; commands across PCs with **RetroClip** (`/clip`), fix dead CMOS battery clocks in one click on **Windows 98 &amp; XP** (`/toolbox`), set IE's homepage in one click, and manage everything (feeds, bookmarks, packs, AIM accounts, updates) from a password-protected **Admin Panel**.
+
+---
+
+## Live Windows 98 SE Showcase
+
+Every screenshot below was captured straight from a real **Windows 98 SE** PC running **Internet Explorer 5.0** on the LAN — zero plugins, zero certificate warnings, and zero script errors.
 
 <p align="center">
-  <img src="docs/screenshots/win98-start-page.png" alt="RetroHub 98 Start Page running in IE 5.0 on Windows 98 SE" width="820"><br>
-  <em>Classic 2-column Start Page (<code>/</code>) running natively in IE 5.0 on Windows 98 SE — slim header bar, web search via Browservice, bookmarks, local weather, and customizable server-fetched headlines</em>
+  <img src="docs/screenshots/win98-start-page.png" alt="RetroHub 98 Start Page running natively in Internet Explorer 5.0 on Windows 98 SE" width="820"><br>
+  <em>Classic 2-column Start Page running in IE 5.0 on Windows 98 SE — modern search, retro bookmarks, weather, and customizable headlines</em>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-start-page-services.png"><img src="docs/screenshots/win98-start-page-services.png" alt="RetroHub 98 LAN Services, File Drop, RetroClip, and Live Online AIM Users" width="100%"></a><br>
-      <sub><b>Live LAN Services &amp; Online AIM Users</b> — Browservice, Open OSCAR (with live <code>Online now</code> screen names), AdBlock count, File Drop, &amp; RetroClip</sub>
+      <a href="docs/screenshots/win98-start-page-services.png"><img src="docs/screenshots/win98-start-page-services.png" alt="RetroHub 98 LAN Services, File Drop, RetroClip, Live Online AIM Users, and Dashboard Footer" width="100%"></a><br>
+      <sub><b>Live LAN Services &amp; Online AIM Friends</b> — See who's signed on, quick-open File Drop &amp; RetroClip, and watch ad-block &amp; uptime stats live in the footer</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-file-manager.png"><img src="docs/screenshots/win98-file-manager.png" alt="RetroHub 98 Windows 98 Explorer File Manager on IE 5" width="100%"></a><br>
-      <sub><b>Retro File Manager (<code>/files/</code>)</b> — Full folder/file management, ZIP create &amp; extract, URL fetch, checksums, &amp; progressive drag-and-drop on modern PCs</sub>
+      <a href="docs/screenshots/win98-file-manager.png"><img src="docs/screenshots/win98-file-manager.png" alt="RetroHub 98 Explorer File Manager on Windows 98 SE IE 5" width="100%"></a><br>
+      <sub><b>Windows 98 File Manager (<code>/files/</code>)</b> — Upload, rename, move, copy, unzip, search, edit config files, and fetch modern web links straight to your retro PC</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-essentials-depot.png"><img src="docs/screenshots/win98-essentials-depot.png" alt="Retro Essentials Depot on Windows 98 SE IE 5" width="100%"></a><br>
-      <sub><b>Retro Essentials Depot (<code>/depot</code>)</b> — Curated Win95/98/XP drivers, Service Packs, Prerequisite notes, &amp; OS filter tabs</sub>
+      <sub><b>Retro Essentials Depot (<code>/depot</code>)</b> — First-boot USB drivers, Service Packs, Prerequisite reminders, and OS filters</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-essentials-keys.png"><img src="docs/screenshots/win98-essentials-keys.png" alt="Highlighted 3DMark Freeware Keys and Plus! 98 CD Key in Retro Essentials Depot" width="100%"></a><br>
-      <sub><b>3D Benchmarks &amp; Classic Plus! Keys</b> — Highlighted 3DMark freeware keys &amp; Plus! 98 / XP / PartitionMagic CD keys</sub>
+      <a href="docs/screenshots/win98-essentials-keys.png"><img src="docs/screenshots/win98-essentials-keys.png" alt="3DMark Freeware Keys and Plus! 98 CD Key in Retro Essentials Depot" width="100%"></a><br>
+      <sub><b>Benchmarks &amp; Classic Plus! Packs</b> — 3DMark99/2000/2001 SE freeware keys and classic Plus! 98 / XP / PartitionMagic CD keys highlighted right next to the downloads</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/win98-aim-hub.png"><img src="docs/screenshots/win98-aim-hub.png" alt="LAN AIM Sign-Up and Patched AIM 5.9 Download Hub on Windows 98 SE" width="100%"></a><br>
-      <sub><b>LAN AIM Sign-Up &amp; Client Hub (<code>/aim</code>)</b> — Self-service account creation, live server status, &amp; patched AIM 5.9.6089 download</sub>
+      <sub><b>AIM Sign-Up &amp; Client Hub (<code>/aim</code>)</b> — Create screen names in seconds and grab our patched Win95&ndash;Win11 AIM 5.9 installer</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-toolbox.png"><img src="docs/screenshots/win98-toolbox.png" alt="Retro Toolbox on Windows 98 SE IE 5.0 showing Win98 Clock Sync, WinXP Clock Sync, Homepage REG, and Client Diagnostics" width="100%"></a><br>
-      <sub><b>Retro Toolbox (<code>/toolbox</code>)</b> — 1-click IE Homepage <code>.reg</code>, <code>Sync-Clock-Win98.bat</code> &amp; <code>Sync-Clock-WinXP.bat</code>, LAN speed tests, &amp; IE 5.0 diagnostics</sub>
+      <a href="docs/screenshots/win98-toolbox.png"><img src="docs/screenshots/win98-toolbox.png" alt="Retro Toolbox showing 1-click Homepage setup, Win98 and WinXP Clock Sync, and Speed Tests" width="100%"></a><br>
+      <sub><b>Retro Toolbox (<code>/toolbox</code>)</b> — 1-click IE Homepage setup, Win98 &amp; WinXP dead-CMOS clock sync scripts, and LAN speed tests</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
       <a href="docs/screenshots/aim-oscar-autodiscover-win98.png"><img src="docs/screenshots/aim-oscar-autodiscover-win98.png" alt="Patched AIM 5.9 OSCAR Server Auto-Discovery Wizard on Windows 98 SE" width="420"></a><br>
-      <sub><b>Patched AIM 5.9 OSCAR Setup Wizard</b> — Auto-discovers your LAN RetroHub 98 Open OSCAR Server (or accepts a manual IP) on Win95&ndash;Win11</sub>
+      <sub><b>Zero-Config AIM Auto-Discovery</b> — After installing AIM 5.9, the setup wizard automatically finds your RetroHub 98 chat server on the LAN</sub>
     </td>
   </tr>
 </table>
 
-### Admin Backend Showcase (Password-Protected LAN Control Panel)
+### Easy Admin Panel (Manage Everything from Any Browser)
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-admin-aim.png"><img src="docs/screenshots/win98-admin-aim.png" alt="RetroHub 98 AIM and ICQ Open OSCAR Admin Panel on Windows 98 SE IE 5" width="100%"></a><br>
-      <sub><b>AIM &amp; ICQ Server Admin (<code>/admin/aim</code>)</b> — Account management, live online sessions + kick, public chat rooms, IM sender, &amp; broadcast alerts</sub>
+      <a href="docs/screenshots/win98-admin-aim.png"><img src="docs/screenshots/win98-admin-aim.png" alt="RetroHub 98 AIM Admin Control Panel on Windows 98 SE IE 5" width="100%"></a><br>
+      <sub><b>AIM &amp; ICQ Control Panel</b> — Manage accounts, see online users, open chat rooms, or send broadcast popups to everyone online</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="docs/screenshots/win98-admin-settings.png"><img src="docs/screenshots/win98-admin-settings.png" alt="RetroHub 98 Settings showing Chromium 156 Updater and Background Pack Manager" width="100%"></a><br>
-      <sub><b>Hub Settings &amp; Pack Manager (<code>/admin/settings</code>)</b> — GitHub Releases updater, live Chromium/CEF engine version, &amp; background Optional Pack queue</sub>
+      <a href="docs/screenshots/win98-admin-settings.png"><img src="docs/screenshots/win98-admin-settings.png" alt="RetroHub 98 Settings showing 1-click Updater and Optional Essentials Pack Manager" width="100%"></a><br>
+      <sub><b>Settings, 1-Click Updates &amp; Pack Manager</b> — Check for fresh RetroHub + Chromium builds and download optional Win98/XP/Plus! packs in the background</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
-      <a href="docs/screenshots/win98-admin-settings-feeds.png"><img src="docs/screenshots/win98-admin-settings-feeds.png" alt="Today's Headlines RSS/Atom Feed Manager and Bookmark Editor in Admin Settings" width="760"></a><br>
-      <sub><b>Today's Headlines RSS/Atom Feed Manager &amp; Bookmarks</b> — Add custom RSS/Atom feeds, 1-click Quick-Add presets, reorder priority, refresh headlines, &amp; edit Start Page bookmarks</sub>
+      <a href="docs/screenshots/win98-admin-settings-feeds.png"><img src="docs/screenshots/win98-admin-settings-feeds.png" alt="Today's Headlines RSS Feed Manager and Bookmark Editor in Admin Settings" width="760"></a><br>
+      <sub><b>Headlines &amp; Bookmarks Editor</b> — Add custom RSS news feeds, 1-click presets (Slashdot, Hackaday, BBC, NPR, HN, Ars), reorder feeds, and customize bookmarks</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## What's Inside
+## Quick Start (3 Steps)
 
-**RetroHub 98** is designed to be set as the **Home Page** on your Windows 98 and Windows XP retro PCs (IE 5.0, 5.5, 6.0, 8.0, RetroZilla, MyPal, or modern browsers). Everything ships inside one Windows installer (`RetroHub98-Setup-1.0.0.exe`):
-
-1. **Classic 2-Column 90s Start Page (`/` — Plain HTTP, Port 80 Default)**
-   - **Smart Port Auto-Increment:** Defaults to plain HTTP port **`80`** (`http://<host-ip>/`) with zero HTTPS so IE 5+ connects cleanly. If port `80` is already in use, RetroHub 98 automatically steps up to `81`, `82`, etc. (configurable in the installer wizard and Settings).
-   - **Web Search &amp; Direct URL Bar:** Defaults to **Google via Browservice** (with FrogFind option) and a direct **Open in Browservice** URL bar.
-   - **Customizable Retro Web Directory &amp; Bookmarks:** Pre-seeded with FrogFind, VOGONS Drivers, WinWorldPC, Internet Archive, Legacy Update (XP), Windows Update Restored (Win98), OldVersion, and Digital Forge Systems — add or delete bookmarks anytime in Settings, with HTTP-only links opening directly or via `BV` (Browservice).
-   - **Server-Fetched Weather &amp; Customizable RSS Headlines:** Fetches live local weather (Open-Meteo, Fahrenheit default with &deg;F/&deg;C switch) and round-robin interleaved **Today's Headlines** from custom RSS/Atom feeds over modern HTTPS server-side. Manage feeds, Quick-Add presets (*Slashdot*, *Hackaday*, *BBC*, *NPR*, *Hacker News*, *Ars Technica*), priority order, and headline count right in `/admin/settings#headlines`.
-   - **Live LAN Services Panel:** Displays live status for Browservice, AdBlock, NTP, and **AIM / ICQ OSCAR** including active **`Online now:`** screen names.
-2. **Retro Essentials Depot (`/depot`) &amp; Background Pack Manager (`/admin/settings#packs`)**
-   - OS-filterable library (`All`, `Win95 / 98 / ME`, `Win2000 / WinXP`) of classic drivers, Service Packs, runtimes, benchmarks, and utilities with explicit install-order tips, prerequisite notes (e.g., Windows Installer 2.0 before DAEMON Tools 3.47; choosing NUSB 3.6e OR SP 3.56 USB), and highlighted **3DMark / Plus! / PartitionMagic CD keys**.
-   - **Background Optional Pack Queue:** Download 6 optional GitHub Essentials Packs plus 3 Internet Archive ISO packs (**Microsoft Plus! 98**, **Microsoft Plus! XP**, and **PowerQuest PartitionMagic 8.0**) sequentially in the background with `Range` resume &amp; retries — browse freely while packs install.
-3. **Full-Blown Retro File Manager (`/files/` — Automatic `UPLOAD/` Folder Sync)**
-   - Windows 98 Explorer UI (HTML 4.01 Transitional, table layout, IE 5+ &amp; modern browser ready, crisp 16&times;16 GIF89a icons, live Disk Free space in status bar).
-   - **Progressive Modern Upload UX:** Modern browsers get an enhanced drag-and-drop dropzone and live `%` XHR upload progress bar, while IE 5.0 stays clean with the classic `Browse...` form and zero JavaScript errors (strictly ES3-safe).
-   - **Full Management:** Create folders, rename files/folders, bulk Move &amp; Copy (with destination picker &amp; safe/overwrite mode), and Permanent Delete with explicit recursive item/size confirmation for non-empty folders.
-   - **Retro Power Tools:** Resumable `Range` downloads, **Download Folder/Selection as `.zip`**, **Server-Side Extract `.zip`** (Zip Slip &amp; zip-bomb protected), **Recursive File Search**, built-in **Text/Config Viewer, Editor &amp; New File** (`.txt`, `.bat`, `.reg`, `.ini`, `.inf`, `.nfo` with Windows CRLF toggle) + **Image Preview**, **Properties &amp; Checksums** (MD5 / SHA-1 / SHA-256), and **Fetch File from URL** (background HTTPS downloader with live progress, SSRF protection, and cancel).
-4. **Browservice Modern Web Proxy (`:8080`) + Built-In Ad &amp; Tracker Blocker (`:8086`)**
-   - Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (`v0.9.12.2`, MIT) with **Back / Forward / Refresh / Home toolbar buttons enabled by default** (`--show-soft-navigation-buttons=yes`) and Home pointing back to RetroHub 98.
-   - **Built-In 90,000+ Domain Ad &amp; Tracker Blocker Proxy** (Peter Lowe + StevenBlack hosts bundled offline) filters ads &amp; trackers for Browservice over HTTP &amp; HTTPS with zero SSL errors. Includes a live blocked counter, one-click list update, custom Allowlist/Blocklist, and an optional toggle to **expose the Ad-Block Proxy on LAN** for Windows XP browsers.
-5. **RetroClip (`/clip` — Shared LAN Clipboard / Pastebin)**
-   - Paste URLs, product keys, commands, or notes on a modern PC and copy them immediately on your vintage PC.
-6. **Retro Toolbox &amp; Local NTP Server (`/toolbox`, `UDP 123`)**
-   - **1-Click Setup Downloads** dynamically generated with your server's exact LAN IP &amp; port:
-     - `Set-RetroHub-Homepage.reg` (`REGEDIT4` — works on Win95/98/ME/2000/XP)
-     - `Sync-Clock-Win98.bat` (`NET TIME \\<server> /SET /YES` for Win95/98/ME)
-     - `Sync-Clock-WinXP.bat` (syncs Windows 2000/XP `w32tm` to RetroHub 98's LAN NTP server)
-     - `Set-AdBlock-Proxy-WinXP.reg` (optional LAN adblock proxy setup for WinXP)
-   - Client IP / User-Agent diagnostics, exact server clock, and 1 MB / 5 MB / 25 MB **LAN NIC Speed Tests**.
-7. **AIM &amp; ICQ Server (Open OSCAR) + Full Admin Web UI (`/admin/aim`)**
-   - Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (`v0.25.0`, MIT) on ports `:5190` (OSCAR), `:9898` (TOC), and `:4000` (Legacy ICQ UDP).
-   - Public `/aim` sign-up page + Win98-themed Admin Web UI: create/delete accounts, reset passwords, suspend/admin flags, live sessions + kick, public chat rooms, send IMs, broadcast classic AIM popups, and view live logs.
-   - Includes auditable source &amp; build tooling for our patched **AIM 5.9.6089** installer (Windows 11 `aimapi.dll` startup fix + Win95&ndash;Win11 post-install OSCAR LAN auto-discovery wrapper) in [`tools/aim59-patch/`](tools/aim59-patch/README.md).
-8. **Self-Healing Service Watchdog (`/admin/settings`)**
-   - Monitors **Browservice** and **Open OSCAR Server** every 5 seconds and automatically restarts them on unexpected crashes (with exponential backoff and a 45-second stability reset).
-   - If a service crashes 3 consecutive times, auto-restart pauses cleanly to avoid a loop and writes a **sanitized diagnostic crash report** (`.txt`, stripped of passwords and private file listings) ready to attach to GitHub Issues directly from `/admin/settings`.
+1. **Install on one modern Windows 10/11 PC:** Run `RetroHub98-Setup-1.0.0.exe` and launch RetroHub 98. Note the LAN address shown in the console or tray menu (for example, `http://192.168.1.50/`).
+2. **Open Internet Explorer on your Windows 98 or XP PC:** Type that address into the address bar and hit Enter.
+3. **Make it your permanent Start Page:** Click the **Tools** tab in RetroHub 98 and run **Download Set-RetroHub-Homepage.reg** (and grab **Sync-Clock-Win98.bat** / **Sync-Clock-WinXP.bat** if your CMOS battery is dead!).
 
 ---
 
-## Default Ports (LAN)
+## Home Network Note
+
+RetroHub 98 is designed for your **trusted home or lab network** so old PCs without modern encryption can connect effortlessly. By default, only devices on your local network or VPN can reach it, and the Admin tabs (**AIM Admin** and **Settings**) are locked behind a password (default **`P4ssw0rd`** — click **Settings** to change it right away!). Don't forward these ports to the public internet.
+
+---
+
+<details>
+<summary><strong>Technical Details (LAN Ports, Fresh Chromium Updates &amp; Building From Source)</strong></summary>
+
+<br>
+
+### Default LAN Ports
 
 | Service | Default Port | Notes |
 | :--- | :--- | :--- |
 | **RetroHub 98 Start Page &amp; Hub** | `TCP 80` (auto-increments `81, 82...` if busy) | Configurable in Installer &amp; Settings |
 | **Browservice Modern Web Proxy** | `TCP 8080` | Back/Fwd/Refresh/Home buttons ON |
 | **Built-In AdBlock Proxy** | `TCP 8086` | Localhost by default; optional LAN toggle for WinXP |
-| **AIM / ICQ OSCAR Server** | `TCP 5190` / `TOC 9898` | Point classic AIM 2&ndash;5 / ICQ clients here |
-| **Legacy ICQ (v2&ndash;v5)** | `UDP 4000` | Optional vintage ICQ clients |
-| **Local NTP Time Server** | `UDP 123` | For retro PCs with dead CMOS batteries |
+| **AIM / ICQ OSCAR Server** | `TCP 5190` / `TOC 9898` | Classic AIM 2&ndash;5 / ICQ clients |
+| **Legacy ICQ (v2&ndash;v5)** | `UDP 4000` | Vintage ICQ clients |
+| **Local NTP Time Server** | `UDP 123` | LAN time sync for retro clocks |
 | **Open OSCAR Management API** | `TCP 8085` | Localhost-only (`127.0.0.1:8085`) |
 
----
+### Keeping Browservice Chromium Current &amp; Watchdog
 
-## Auto-Updater &amp; Keeping Browservice Chromium Current
+RetroHub 98 includes a monthly automated build workflow (`.github/workflows/build-release.yml`) that compiles Browservice against fresh official Chromium/CEF builds and publishes GitHub Releases verified with SHA-256 by the built-in 1-click updater (`Settings` &rarr; `Updates` or `--check-update` / `--update` CLI). A built-in service watchdog automatically restarts Browservice or Open OSCAR if either unexpectedly exits, pausing after 3 consecutive crashes with a sanitized diagnostic report in Settings.
 
-Upstream `ttalvitie/browservice` (`v0.9.12.2`) entered maintenance end-of-life with Chromium 144. **RetroHub 98** solves this cleanly in two ways:
+### Building From Source (Windows 10/11 x64)
 
-1. **Automated Fresh-CEF Browservice Builds (`.github/workflows/build-release.yml`):**
-   - Runs automatically on the **1st of every month** (or on-demand via GitHub Actions **Run workflow** / pushing a `v*` tag).
-   - Downloads the **latest stable official Spotify CEF `windows64` build**, applies our lightweight unpatched-CEF shim ([`installer/patch_browservice_unpatched_cef.py`](installer/patch_browservice_unpatched_cef.py)) replacing the 2 custom CEF hooks with native Win32 clipboard + native Windows font rendering, compiles a fresh `browservice.exe`, packages `RetroHub98-Setup-<version>.exe`, and emits **`latest.json`** + **`SHA256SUMS.txt`**.
-2. **Built-In RetroHub 98 Auto-Updater (Web UI, System Tray &amp; CLI):**
-   - Displays the exact installed **RetroHub 98 version** and live **bundled Chromium/CEF version** inside **Settings** (`/admin/settings#updates`).
-   - Defaults to **GitHub Releases** (`https://api.github.com/repos/houseofbugs/RetroHub98/releases/latest` — or any custom HTTPS `latest.json` URL in Settings) and checks automatically every 12 hours, notifying users in the Web UI and System Tray.
-   - **1-Click Update** downloads the new installer over HTTPS, requires and verifies a **64-hex SHA-256 checksum**, runs a silent in-place upgrade (`/VERYSILENT`, preserving `UPLOAD/`, AIM accounts, RetroClip notes, bookmarks, and settings), and restarts RetroHub 98 automatically.
-   - **Server-Side CLI:** Run `RetroHub98.exe --check-update` or `RetroHub98.exe --update` from PowerShell or Windows Task Scheduler.
-
----
-
-## Building From Source (Developers)
-
-Requirements: **Windows 10/11 (x64)**, **Python 3.10+**, **PyInstaller**, **Pillow**, **pystray**, and **Inno Setup 6**.
+Requirements: **Python 3.10+**, **PyInstaller**, **Pillow**, **pystray**, and **Inno Setup 6**.
 
 ```powershell
-# 1. Install Python dependencies
 py -3 -m pip install pillow pystray pyinstaller
-
-# 2. Download bundled vendor binaries (Open OSCAR Server + Browservice)
 .\installer\fetch_vendor.ps1
-
-# 3. Run in dev/console mode (or drop --headless for System Tray)
 py -3 retrohub98.py --headless
-
-# 4. Build RetroHub98.exe + RetroHub98-Setup-1.0.0.exe
 .\installer\build_installer.ps1
 ```
 
----
+Patched AIM 5.9 source and build tooling live in [`tools/aim59-patch/`](tools/aim59-patch/README.md).
 
-## Security Notice
-
-**RetroHub 98 is intended strictly for trusted home and lab LANs.** Plain HTTP, Browservice, and classic OSCAR run unencrypted so vintage Windows 98 / XP clients can connect without modern TLS errors. Built-in LAN hardening includes:
-- **LAN &amp; VPN Only IP Guard** (enabled by default on both the Hub and AdBlock proxy, permitting private RFC1918 LANs, loopback, link-local, and Tailscale `100.64.0.0/10` while blocking public WAN traffic).
-- **Password-Protected Admin Portal** (`/admin/settings` and `/admin/aim`, defaulting to `P4ssw0rd` — change immediately after login) with per-IP brute-force lockout and HMAC CSRF tokens on all admin forms.
-- **SSRF, Path-Traversal &amp; Zip-Bomb Defenses** on `/files-fetch`, RSS feed fetches, `/files/` extraction, `/files-raw/` image viewing, and HTTPS-only + SHA-256-verified self-updates.
-
-Do **not** expose RetroHub 98 ports directly to the public internet.
+</details>
 
 ---
 
 ## Credits &amp; Licenses
 
 - **RetroHub 98** — Copyright &copy; 2026 **Digital Forge Systems** ([dfsys.it](https://dfsys.it)), released under the [MIT License](LICENSE).
-- Bundles [**Browservice**](https://github.com/ttalvitie/browservice) (MIT License) by Topi Talvitie.
-- Bundles [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (MIT License) by mk6i and contributors.
-- Bundled offline adblock domains compiled from **Peter Lowe's Ad and tracking server list** and **StevenBlack's Unified Hosts** (MIT License).
-- **Retro Essentials Depot Credits:**
-  - **Phil's Computer Lab** ([Windows Service Packs](https://www.philscomputerlab.com/windows-service-packs.html)) &amp; **Gape / PROBLEMCHYLD** — Unofficial Windows 98 Second Edition Service Pack 3.56 (U98SESP3)
-  - **Maximus-Decim &amp; Windows 98 Community** — Native USB Mass Storage Driver (NUSB 3.6e)
-  - **Igor Pavlov** — 7-Zip 9.20 (GNU LGPL)
-  - **TightVNC Group** — TightVNC 1.3.10 (GNU GPL)
-  - **DT Soft / America Online / Microsoft** — Archived classic redistributables (DAEMON Tools 3.47, AIM 5.9.6089, IE6 SP1 Offline, DSClient / SMBUpdate, Windows Installer 2.0)
+- Powered by [**Browservice**](https://github.com/ttalvitie/browservice) (MIT License) by Topi Talvitie and [**Open OSCAR Server**](https://github.com/mk6i/open-oscar-server) (MIT License) by mk6i and contributors.
+- AdBlock hostlists compiled from **Peter Lowe's Ad and tracking server list** and **StevenBlack's Unified Hosts** (MIT License).
+- **Retro Essentials Depot Credits:** **Phil's Computer Lab** &amp; **Gape / PROBLEMCHYLD** (Win98 SE SP 3.56), **Maximus-Decim** (NUSB 3.6e), **Igor Pavlov** (7-Zip 9.20), **TightVNC Group** (TightVNC 1.3.10), **Legacy Update**, **Feodor2** (MyPal 78), **abbodi1406** (VC++ AIO), **UL / Futuremark** (legacy 3DMark freeware), **CPUID**, **Irfan Skiljan**, **VideoLAN**, **Simon Tatham** (PuTTY), **DT Soft**, **Nullsoft**, **America Online**, and **Microsoft**.

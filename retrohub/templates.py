@@ -463,7 +463,7 @@ def render_shell(
         <tr>
           <td class="status-cell" width="36%">{status_left}</td>
           <td class="status-cell" width="26%">{status_mid}</td>
-          <td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>) | {html.escape(host_display)}</td>
+          <td class="status-cell" width="38%" align="right">Digital Forge Systems (<a href="https://dfsys.it" target="_blank">dfsys.it</a>)</td>
         </tr>
       </table>
     </td>
@@ -502,6 +502,7 @@ def render_hub_home(
     msg=None,
     err=None,
     update_notice=None,
+    hub_uptime="0m",
 ):
     bv_port = int(cfg_data["browservice"].get("port", 8080))
     bv_host = host_display.split(":")[0] if ":" in host_display else lan_ip
@@ -828,8 +829,7 @@ def render_hub_home(
     </td>
   </tr>
 """
-    hub_url_str = format_hub_url(lan_ip, active_port)
-    status_left = f"Hub: {hub_url_str} | Ads Blocked: {adblock_status['blocked_count']:,}"
+    status_left = f"Ready | Ads Blocked: {adblock_status['blocked_count']:,} | Uptime: {html.escape(hub_uptime)}"
     status_mid = f"Files: {file_stats['files']} | AIM Online: {online_count}"
     return render_shell(
         "Start Page",
