@@ -25,7 +25,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout RetroHub 98
@@ -64,15 +64,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\vcpkg_cache
-          key: vcpkg-browservice-win64-v1
+          key: vcpkg-browservice-win64-rel-v2
+          save-always: true
 
       - name: Install Browservice C++ dependencies via vcpkg
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $env:VCPKG_DEFAULT_BINARY_CACHE = "C:\vcpkg_cache"
           New-Item -ItemType Directory -Force -Path "C:\vcpkg_cache" | Out-Null
           $vcpkg = "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe"
-          & $vcpkg install openssl:x64-windows pango:x64-windows "poco[netssl]:x64-windows" libjpeg-turbo:x64-windows
+          & $vcpkg install --overlay-triplets="$env:GITHUB_WORKSPACE\installer\vcpkg-triplets" openssl:x64-windows pango:x64-windows "poco[core,net]:x64-windows" libjpeg-turbo:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed" }
           & $vcpkg integrate install
 
       - name: Build Browservice against latest official Spotify CEF (Chromium ${{ steps.cef.outputs.chromium_version }})
@@ -102,14 +105,20 @@ jobs:
           $extracted = Get-ChildItem "$work\cef_tmp" -Directory | Select-Object -First 1
           Move-Item $extracted.FullName "$work\src\winbuild\cef"
 
+          # Disable /WX (warnings-as-errors) in CEF CMake variables so newer MSVC toolsets (VS 2026+) compile cleanly
+          $cefVarsPath = "$work\src\winbuild\cef\cmake\cef_variables.cmake"
+          if (Test-Path $cefVarsPath) {
+            (Get-Content $cefVarsPath -Raw) -replace '(?m)^\s*/WX\b', '    /WX-' | Set-Content $cefVarsPath -NoNewline
+          }
+
           # Hook Browservice CMakeLists into CEF distribution CMakeLists
           Add-Content -Path "$work\src\winbuild\cef\CMakeLists.txt" -Value "`nadd_subdirectory(`${CMAKE_CURRENT_SOURCE_DIR}/.. `${CMAKE_CURRENT_BINARY_DIR}/browservice)"
 
-          Write-Host "Configuring CMake (VS 2022 x64)..."
+          Write-Host "Configuring CMake (auto-detecting installed Visual Studio x64)..."
           $cefBuild = "$work\src\winbuild\cef\build"
           New-Item -ItemType Directory -Force -Path $cefBuild | Out-Null
           Push-Location $cefBuild
-          cmake -G "Visual Studio 17 2022" -A x64 -DUSE_SANDBOX=OFF ..
+          cmake -A x64 -DUSE_SANDBOX=OFF ..
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
           # Wire MSBuild vcpkg integration exactly like Browservice's build_windows.py
@@ -128,13 +137,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Copy-Item "$cefBuild\browservice\Release\*" $dest -Recurse -Force
 
-          # Include MSVC runtime DLLs for self-contained distribution
-          $redist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          # Include MSVC runtime DLLs for self-contained distribution (works on VS 2022, VS 2026, etc.)
+          $redist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
           if ($redist) {
+            Write-Host "Copying MSVC runtime DLLs from $($redist.FullName)"
             foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
               $srcDll = Join-Path $redist.FullName $dll
               if (Test-Path $srcDll) { Copy-Item $srcDll $dest -Force }
             }
+          } else {
+            Write-Warning "Could not locate MSVC CRT redistributable directory!"
           }
 
           Write-Host "Verifying freshly built browservice.exe:"

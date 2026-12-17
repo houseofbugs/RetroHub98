@@ -13,6 +13,13 @@ essentials/
 build/
 dist/
 
+# AIM 5.9 patcher build artifacts & portable toolchain (keep orig/aim596089.exe tracked)
+tools/aim59-patch/dist/
+tools/aim59-patch/.tools/
+tools/aim59-patch/**/*.exe
+!tools/aim59-patch/orig/aim596089.exe
+tools/aim59-patch/src/*.o
+
 # Python cache
 __pycache__/
 *.py[cod]

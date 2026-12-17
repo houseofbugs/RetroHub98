@@ -10,7 +10,6 @@ import xml.etree.ElementTree as ET
 
 DEFAULT_BOOKMARKS = [
     {"category": "Retro Web", "title": "FrogFind (Vintage Search)", "url": "http://frogfind.com/"},
-    {"category": "Retro Web", "title": "68k.news (Lightweight News)", "url": "http://68k.news/"},
     {"category": "Retro Web", "title": "Digital Forge Systems", "url": "https://dfsys.it"},
     {"category": "Downloads & Drivers", "title": "VOGONS Vintage Driver Library", "url": "http://vogonsdrivers.com/"},
     {"category": "Downloads & Drivers", "title": "WinWorldPC Software Library", "url": "https://winworldpc.com/library/operating-systems"},
@@ -25,6 +24,31 @@ DEFAULT_RSS_FEEDS = [
     {"name": "Hacker News", "url": "https://hnrss.org/frontpage?count=8"},
     {"name": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index"},
 ]
+
+PRESET_RSS_FEEDS = [
+    {"name": "NPR News", "url": "https://feeds.npr.org/1001/rss.xml"},
+    {"name": "Hacker News", "url": "https://hnrss.org/frontpage?count=8"},
+    {"name": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index"},
+    {"name": "Slashdot", "url": "https://rss.slashdot.org/Slashdot/slashdotMain"},
+    {"name": "Hackaday", "url": "https://hackaday.com/feed/"},
+    {"name": "BBC Top Stories", "url": "https://feeds.bbci.co.uk/news/rss.xml"},
+]
+
+
+class _SafeRSSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validates RSS/Atom HTTP redirects against SSRF targets."""
+
+    max_redirections = 5
+
+    def __init__(self, blocked_ports=()):
+        super().__init__()
+        self._blocked_ports = tuple(blocked_ports or ())
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from .config import validate_outbound_fetch_target
+
+        validate_outbound_fetch_target(newurl, blocked_ports=self._blocked_ports)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 WMO_CODES = {
     0: "Clear Sky",
@@ -120,24 +144,63 @@ class PortalDataCache:
         lows = daily.get("temperature_2m_min") or []
         codes = daily.get("weather_code") or []
         for i in range(min(3, len(dates))):
+            hi_f = round(highs[i]) if i < len(highs) else None
+            lo_f = round(lows[i]) if i < len(lows) else None
+            hi_c = round((highs[i] - 32.0) * 5.0 / 9.0) if i < len(highs) else None
+            lo_c = round((lows[i] - 32.0) * 5.0 / 9.0) if i < len(lows) else None
             days.append({
                 "date": dates[i][5:],  # MM-DD
-                "hi": round(highs[i]) if i < len(highs) else "-",
-                "lo": round(lows[i]) if i < len(lows) else "-",
+                "hi": hi_f if hi_f is not None else "-",
+                "lo": lo_f if lo_f is not None else "-",
+                "hi_f": hi_f if hi_f is not None else "-",
+                "lo_f": lo_f if lo_f is not None else "-",
+                "hi_c": hi_c if hi_c is not None else "-",
+                "lo_c": lo_c if lo_c is not None else "-",
                 "desc": WMO_CODES.get(int(codes[i]), "") if i < len(codes) else "",
             })
 
+        wind_mph = round(cur.get("wind_speed_10m", 0))
         return {
             "ok": True,
             "location": label or loc_query,
             "temp_f": round(temp_f) if temp_f is not None else "?",
             "temp_c": round(temp_c) if temp_c is not None else "?",
             "humidity": cur.get("relative_humidity_2m", "?"),
-            "wind_mph": round(cur.get("wind_speed_10m", 0)),
+            "wind_mph": wind_mph,
+            "wind_kmh": round(wind_mph * 1.60934),
             "condition": WMO_CODES.get(code, "Fair"),
             "days": days,
             "updated": time.strftime("%H:%M"),
         }
+
+    def _get_configured_feeds(self, pcfg):
+        raw = pcfg.get("rss_feeds")
+        if isinstance(raw, list):
+            return list(raw)
+        return list(DEFAULT_RSS_FEEDS)
+
+    def invalidate_news(self):
+        """Force next Start Page or background fetch to re-pull configured RSS feeds."""
+        with self._lock:
+            self._news_ts = 0.0
+            self._news_cache = []
+
+    def start_background_warmup(self):
+        """Warm Weather & RSS caches asynchronously at boot so the first IE 5 homepage hit never blocks."""
+        pcfg = self.cfg.get_all().get("portal", {})
+        if pcfg.get("show_weather", True):
+            loc_query = (pcfg.get("weather_location") or "").strip()
+            with self._lock:
+                if not self._refreshing_weather:
+                    self._refreshing_weather = True
+                    threading.Thread(target=self._bg_weather, args=(loc_query,), daemon=True).start()
+        if pcfg.get("show_news", True):
+            feeds = self._get_configured_feeds(pcfg)
+            if feeds:
+                with self._lock:
+                    if not self._refreshing_news:
+                        self._refreshing_news = True
+                        threading.Thread(target=self._bg_news, args=(feeds,), daemon=True).start()
 
     def get_weather(self, force=False):
         pcfg = self.cfg.get_all().get("portal", {})
@@ -154,12 +217,14 @@ class PortalDataCache:
             )
             if not stale:
                 return self._weather_cache
-            if self._weather_cache is not None and not force and self._weather_loc_key == loc_query:
-                # Refresh asynchronously so IE never stalls
+            if not force:
+                # Never block an HTTP homepage request on external HTTPS APIs
                 if not self._refreshing_weather:
                     self._refreshing_weather = True
                     threading.Thread(target=self._bg_weather, args=(loc_query,), daemon=True).start()
-                return self._weather_cache
+                if self._weather_cache is not None and self._weather_loc_key == loc_query:
+                    return self._weather_cache
+                return {"ok": False, "error": "Loading local weather... refresh in a moment."}
 
         try:
             res = self._fetch_weather_sync(loc_query)
@@ -185,54 +250,72 @@ class PortalDataCache:
                 self._refreshing_weather = False
 
     def _fetch_news_sync(self, feeds):
-        items = []
-        for feed in feeds[:4]:
-            name = feed.get("name") or "News"
+        from .config import validate_outbound_fetch_target
+
+        api_port = int(self.cfg.get_all().get("oscar", {}).get("api_port", 8085) or 8085)
+        blocked_ports = (api_port,)
+        opener = urllib.request.build_opener(_SafeRSSRedirectHandler(blocked_ports=blocked_ports))
+        per_feed_lists = []
+        for feed in feeds[:10]:
+            name = (feed.get("name") or "News").strip() or "News"
             url = (feed.get("url") or "").strip()
             if not url:
                 continue
             try:
+                validate_outbound_fetch_target(url, blocked_ports=blocked_ports)
                 req = urllib.request.Request(url, headers={"User-Agent": "RetroHub98/1.0"})
-                with urllib.request.urlopen(req, timeout=6) as r:
+                with opener.open(req, timeout=6) as r:
                     raw = r.read(512 * 1024)
                 root = ET.fromstring(raw)
-                count = 0
+                feed_items = []
                 # RSS 2.0 <item>
                 for el in root.findall(".//item"):
                     title = (el.findtext("title") or "").strip()
                     link = (el.findtext("link") or "").strip()
-                    if title and link:
-                        items.append({"source": name, "title": title[:110], "url": link})
-                        count += 1
-                        if count >= 4:
+                    if title and link and urllib.parse.urlsplit(link).scheme.lower() in ("http", "https"):
+                        feed_items.append({"source": name, "title": title[:110], "url": link})
+                        if len(feed_items) >= 6:
                             break
                 # Atom <entry> fallback
-                if count == 0:
+                if not feed_items:
                     ns = {"a": "http://www.w3.org/2005/Atom"}
                     for el in root.findall(".//a:entry", ns):
                         title = (el.findtext("a:title", default="", namespaces=ns) or "").strip()
                         link_el = el.find("a:link", ns)
                         link = link_el.attrib.get("href", "").strip() if link_el is not None else ""
-                        if title and link:
-                            items.append({"source": name, "title": title[:110], "url": link})
-                            count += 1
-                            if count >= 4:
+                        if title and link and urllib.parse.urlsplit(link).scheme.lower() in ("http", "https"):
+                            feed_items.append({"source": name, "title": title[:110], "url": link})
+                            if len(feed_items) >= 6:
                                 break
+                if feed_items:
+                    per_feed_lists.append(feed_items)
             except Exception:
                 continue
+        # Round-robin interleave so every configured feed appears near the top
+        items = []
+        max_depth = max((len(lst) for lst in per_feed_lists), default=0)
+        for i in range(max_depth):
+            for lst in per_feed_lists:
+                if i < len(lst):
+                    items.append(lst[i])
         return items
 
     def get_news(self, force=False):
         pcfg = self.cfg.get_all().get("portal", {})
         if not pcfg.get("show_news", True):
             return []
-        feeds = pcfg.get("rss_feeds") or DEFAULT_RSS_FEEDS
+        feeds = self._get_configured_feeds(pcfg)
+        if not feeds:
+            with self._lock:
+                self._news_cache = []
+                self._news_ts = 0.0
+            return []
         now = time.time()
         with self._lock:
             stale = force or (not self._news_cache) or (now - self._news_ts > 900)
             if not stale:
                 return list(self._news_cache)
-            if self._news_cache and not force:
+            if not force:
                 if not self._refreshing_news:
                     self._refreshing_news = True
                     threading.Thread(target=self._bg_news, args=(feeds,), daemon=True).start()

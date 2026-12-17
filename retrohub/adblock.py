@@ -6,10 +6,13 @@ import re
 import select
 import socket
 import socketserver
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+
+from .config import is_allowed_lan_client_ip, is_blocked_internal_ip
 
 BLOCKLIST_SOURCES = [
     ("Peter Lowe AdServers", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
@@ -33,6 +36,7 @@ class AdBlockEngine:
         self._domains = set()
         self._custom_allow = set()
         self._custom_block = set()
+        self._enabled = True
         self.blocked_count = 0
         self.allowed_count = 0
         self.recent_blocked = collections.deque(maxlen=40)
@@ -77,6 +81,7 @@ class AdBlockEngine:
                 pass
 
         with self._lock:
+            self._enabled = bool(acfg.get("enabled", True))
             self._domains = loaded
             self._custom_allow = custom_allow
             self._custom_block = custom_block
@@ -123,8 +128,7 @@ class AdBlockEngine:
         return False
 
     def is_blocked(self, host):
-        acfg = self.cfg.get_all().get("adblock", {})
-        if not acfg.get("enabled", True):
+        if not self._enabled:
             return False
         h = (host or "").strip().lower().strip(".")
         if not h or h in ("localhost", "127.0.0.1"):
@@ -192,7 +196,45 @@ def _tunnel_sockets(client_sock, upstream_sock, timeout=120):
 
 
 class _ProxyHandler(socketserver.StreamRequestHandler):
+    def _is_forbidden_upstream(self, host, port, is_local_client):
+        try:
+            api_port = int(self.server.cfg.get_all().get("oscar", {}).get("api_port", 8085))
+        except Exception:
+            api_port = 8085
+        # Always block Open OSCAR's internal management API port (even from Browservice on localhost!)
+        if port == api_port:
+            return True
+        if is_local_client:
+            return False
+        # For non-loopback LAN proxy clients, block loopback, link-local metadata, and host's own LAN IPs
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            return False
+        for info in infos:
+            if is_blocked_internal_ip(info[4][0], block_host_lan_ips=True):
+                return True
+        return False
+
+    def _send_forbidden(self, text=b"Blocked by RetroHub98 AdBlock"):
+        try:
+            self.connection.sendall(
+                b"HTTP/1.1 403 Forbidden\r\n"
+                b"Content-Type: text/plain\r\n"
+                b"Connection: close\r\n"
+                + f"Content-Length: {len(text)}\r\n\r\n".encode("ascii")
+                + text
+            )
+        except OSError:
+            pass
+
     def handle(self):
+        client_ip = self.client_address[0]
+        is_local_client = client_ip in ("127.0.0.1", "::1")
+        if not is_local_client:
+            if self.server.cfg.get_all().get("hub", {}).get("lan_only", True) and not is_allowed_lan_client_ip(client_ip):
+                return
+
         self.connection.settimeout(15)
         try:
             req_line = self.rfile.readline(16384)
@@ -208,11 +250,11 @@ class _ProxyHandler(socketserver.StreamRequestHandler):
         except Exception:
             return
 
-        # Read headers
+        # Read headers (bounded at 128 lines to prevent memory/thread DoS)
         raw_headers = []
         host_header = ""
         content_length = 0
-        while True:
+        while len(raw_headers) < 128:
             try:
                 line = self.rfile.readline(16384)
             except OSError:
@@ -244,17 +286,12 @@ class _ProxyHandler(socketserver.StreamRequestHandler):
                 except ValueError:
                     port = 443
 
+            if self._is_forbidden_upstream(host, port, is_local_client):
+                self._send_forbidden(b"Forbidden internal destination")
+                return
+
             if engine.is_blocked(host):
-                try:
-                    self.connection.sendall(
-                        b"HTTP/1.1 403 Forbidden\r\n"
-                        b"Content-Type: text/plain\r\n"
-                        b"Connection: close\r\n"
-                        b"Content-Length: 28\r\n\r\n"
-                        b"Blocked by RetroHub98 AdBlock"
-                    )
-                except OSError:
-                    pass
+                self._send_forbidden()
                 return
 
             try:
@@ -279,6 +316,10 @@ class _ProxyHandler(socketserver.StreamRequestHandler):
         parsed = urllib.parse.urlsplit(target)
         host = parsed.hostname or host_header.split(":")[0]
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+        if self._is_forbidden_upstream(host, port, is_local_client):
+            self._send_forbidden(b"Forbidden internal destination")
+            return
 
         if engine.is_blocked(host):
             try:
@@ -347,11 +388,20 @@ class _ProxyHandler(socketserver.StreamRequestHandler):
 
 class _ThreadingProxyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = (sys.platform != "win32")
 
-    def __init__(self, server_address, engine):
+    def __init__(self, server_address, engine, config_store):
         self.engine = engine
+        self.cfg = config_store
         super().__init__(server_address, _ProxyHandler)
+
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
 
 class AdBlockProxyService:
@@ -376,7 +426,7 @@ class AdBlockProxyService:
             self._bind_host = "0.0.0.0" if acfg.get("expose_lan", False) else "127.0.0.1"
             self.engine.reload()
             try:
-                self._server = _ThreadingProxyServer((self._bind_host, self._port), self.engine)
+                self._server = _ThreadingProxyServer((self._bind_host, self._port), self.engine, self.cfg)
                 self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
                 self._thread.start()
                 self._last_error = ""

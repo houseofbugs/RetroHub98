@@ -1,45 +1,103 @@
 """RetroHub 98 HTTP Server: Start Page, File Drop, HTTPS Reader, RetroClip, Toolbox, AIM Admin & Settings."""
 
-import base64
+import email.utils
+import hashlib
+import hmac
 import html
+import http.cookies
 import http.server
+import json
 import os
 import re
+import secrets
 import socket
 import socketserver
 import sys
+import threading
 import time
 import urllib.parse
 
 from . import APP_NAME, __version__
-from .config import format_hub_url, get_primary_lan_ip
+from .config import (
+    format_hub_url,
+    get_primary_lan_ip,
+    is_allowed_lan_client_ip,
+    validate_custom_upload_dir,
+    validate_outbound_fetch_target,
+)
 from .depot import CREDITS_LIST, find_essential_file, get_available_essentials
 from .files import (
     CHUNK_SIZE,
     HIDDEN_FILES,
+    UrlFetchManager,
     ascii_safe_header_filename,
+    build_temp_zip,
     classify_file,
+    compute_file_hashes,
+    copy_entries,
+    create_folder,
+    deduplicate_path,
+    delete_entries,
+    extract_zip_safe,
+    folder_stats,
+    get_disk_usage,
+    get_image_mime,
+    is_image_viewable,
+    is_zip_file,
+    list_all_subfolders,
+    move_entries,
     quote_url_path,
+    read_text_file,
+    rename_entry,
     safe_resolve_path,
+    sanitize_filename,
     save_multipart_upload,
+    search_files,
+    write_text_file,
 )
 from .icons import ICONS
 from .oscar_api import OscarAdminClient, OscarAPIError
-from .portal import PortalDataCache, RetroClipStore
+from .packs import EssentialsPackManager
+from .portal import DEFAULT_RSS_FEEDS, PortalDataCache, RetroClipStore
 from .reader import fetch_reader_image, fetch_reader_page, search_web_ddg
 from .templates import (
+    WIN98_CSS_BYTES,
+    render_admin_login_page,
     render_aim_admin_page,
     render_aim_hub_page,
     render_clip_page,
     render_depot_page,
     render_directory_page,
+    render_files_delete_confirm_page,
+    render_files_extract_page,
+    render_files_fetch_progress_page,
+    render_files_props_page,
+    render_files_rename_page,
+    render_files_search_page,
+    render_files_transfer_page,
+    render_files_view_page,
     render_hub_home,
+    render_packs_progress_page,
     render_reader_page,
     render_search_results_page,
     render_settings_page,
     render_toolbox_page,
     render_update_progress_page,
 )
+from .updater import validate_update_url
+
+_POST_FORM_RE = re.compile(rb'(<form\b[^>]*\bmethod=["\']?POST["\']?[^>]*>)', re.IGNORECASE)
+
+
+def _make_etag(data):
+    return '"' + hashlib.md5(data).hexdigest()[:16] + '"'
+
+
+def _inject_csrf_tokens(html_bytes, csrf_token):
+    if not csrf_token:
+        return html_bytes
+    hidden = f'<input type="hidden" name="csrf_token" value="{csrf_token}">'.encode("ascii")
+    return _POST_FORM_RE.sub(lambda m: m.group(1) + hidden, html_bytes)
 
 
 class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -55,7 +113,142 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.oscar_api = OscarAdminClient(config_store)
         self.portal_cache = PortalDataCache(config_store)
         self.clips = RetroClipStore(config_store)
+        self.packs = EssentialsPackManager(config_store)
+        self.url_fetcher = UrlFetchManager(config_store)
+        self._auth_lock = threading.Lock()
+        self._admin_sessions = {}  # token -> expiry timestamp
+        self._csrf_secret = secrets.token_bytes(32)
+        self._login_failures = {}  # ip -> [timestamps]
+        self._login_lockouts = {}  # ip -> unlock_timestamp
+        self._oscar_summary_lock = threading.Lock()
+        self._oscar_summary_cache = {"ts": 0.0, "data": {"user_count": 0, "session_count": 0, "room_count": 0}}
+        # Pre-cache static assets & ETags in RAM for instant IE 5 serving
+        self._static_cache = {
+            "css": ("text/css; charset=utf-8", WIN98_CSS_BYTES, _make_etag(WIN98_CSS_BYTES)),
+            "icons": {name: (data, _make_etag(data)) for name, data in ICONS.items()},
+            "banner": None,
+            "favicon": None,
+        }
+        banner_path = os.path.join(config_store.assets_dir, "retrohub98-banner.gif")
+        if os.path.isfile(banner_path):
+            try:
+                with open(banner_path, "rb") as f:
+                    bdata = f.read()
+                self._static_cache["banner"] = ("image/gif", bdata, _make_etag(bdata))
+            except OSError:
+                pass
+        ico_path = os.path.join(config_store.assets_dir, "retrohub98.ico")
+        if os.path.isfile(ico_path):
+            try:
+                with open(ico_path, "rb") as f:
+                    idata = f.read()
+                self._static_cache["favicon"] = ("image/x-icon", idata, _make_etag(idata))
+            except OSError:
+                pass
         super().__init__(server_address, handler_class)
+
+    def verify_request(self, request, client_address):
+        """Drop public WAN source IPs at socket accept when hub.lan_only is enabled."""
+        if self.cfg.get_all()["hub"].get("lan_only", True):
+            if not is_allowed_lan_client_ip(client_address[0]):
+                return False
+        return True
+
+    def get_csrf_token(self, session_token):
+        if not session_token:
+            return ""
+        return hmac.new(self._csrf_secret, session_token.encode("utf-8"), "sha256").hexdigest()[:32]
+
+    def is_login_rate_limited(self, client_ip):
+        now = time.time()
+        with self._auth_lock:
+            unlock_at = self._login_lockouts.get(client_ip, 0.0)
+            if unlock_at > now:
+                return True, max(1, int(unlock_at - now))
+            if unlock_at:
+                self._login_lockouts.pop(client_ip, None)
+            return False, 0
+
+    def record_login_failure(self, client_ip):
+        now = time.time()
+        window = 300.0
+        with self._auth_lock:
+            fails = [t for t in self._login_failures.get(client_ip, []) if now - t < window]
+            fails.append(now)
+            self._login_failures[client_ip] = fails
+            if len(fails) >= 8:
+                self._login_lockouts[client_ip] = now + 60.0
+                self._login_failures[client_ip] = []
+
+    def clear_login_failures(self, client_ip):
+        with self._auth_lock:
+            self._login_failures.pop(client_ip, None)
+            self._login_lockouts.pop(client_ip, None)
+
+    def get_cached_oscar_summary(self, oscar_running):
+        if not oscar_running:
+            return {"user_count": 0, "session_count": 0, "room_count": 0, "online_users": []}
+        now = time.time()
+        with self._oscar_summary_lock:
+            if now - self._oscar_summary_cache["ts"] < 4.0:
+                return dict(self._oscar_summary_cache["data"])
+        summary = {"user_count": 0, "session_count": 0, "room_count": 0, "online_users": []}
+        try:
+            summary["user_count"] = len(self.oscar_api.list_users())
+            sess = self.oscar_api.list_sessions()
+            seen = set()
+            online_users = []
+            for s in (sess.get("sessions") or []):
+                sn = (s.get("screen_name") or "").strip()
+                if sn and sn.lower() not in seen:
+                    seen.add(sn.lower())
+                    online_users.append(sn)
+            summary["session_count"] = int(sess.get("count", len(online_users)))
+            summary["online_users"] = online_users
+            summary["room_count"] = len(self.oscar_api.list_public_rooms())
+        except OscarAPIError:
+            pass
+        with self._oscar_summary_lock:
+            self._oscar_summary_cache = {"ts": time.time(), "data": dict(summary)}
+        return summary
+
+    def invalidate_oscar_summary(self):
+        with self._oscar_summary_lock:
+            self._oscar_summary_cache["ts"] = 0.0
+
+    def create_admin_session(self, ttl_seconds=86400):
+        now = time.time()
+        token = secrets.token_hex(24)
+        with self._auth_lock:
+            self._admin_sessions = {k: v for k, v in self._admin_sessions.items() if v > now}
+            self._admin_sessions[token] = now + ttl_seconds
+        return token
+
+    def validate_admin_session(self, token, ttl_seconds=86400):
+        if not token:
+            return False
+        now = time.time()
+        with self._auth_lock:
+            exp = self._admin_sessions.get(token)
+            if exp is None or exp <= now:
+                self._admin_sessions.pop(token, None)
+                return False
+            self._admin_sessions[token] = now + ttl_seconds
+            return True
+
+    def revoke_admin_session(self, token):
+        if not token:
+            return
+        with self._auth_lock:
+            self._admin_sessions.pop(token, None)
+
+    def revoke_other_admin_sessions(self, keep_token=None):
+        with self._auth_lock:
+            if keep_token and keep_token in self._admin_sessions:
+                exp = self._admin_sessions[keep_token]
+                self._admin_sessions = {keep_token: exp}
+            else:
+                self._admin_sessions = {}
 
     def server_bind(self):
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -67,9 +260,12 @@ class RetroHubHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.0"
+    protocol_version = "HTTP/1.1"
     server_version = f"RetroHub98/{__version__}"
     sys_version = ""
+    timeout = 60
+    wbufsize = -1
+    disable_nagle_algorithm = True
 
     def log_message(self, format, *args):
         ts = time.strftime("%H:%M:%S")
@@ -79,11 +275,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             pass
 
-    def _banner_path(self):
-        return os.path.join(self.server.cfg.assets_dir, "retrohub98-banner.gif")
-
     def _has_banner(self):
-        return os.path.isfile(self._banner_path())
+        return self.server._static_cache.get("banner") is not None
 
     def _host_display(self):
         host = self.headers.get("Host")
@@ -97,20 +290,50 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body_bytes)))
-        self.send_header("Connection", "close")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
-        if send_body:
-            try:
+        try:
+            if send_body and body_bytes:
                 self.wfile.write(body_bytes)
-            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                pass
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
 
-    def _send_redirect(self, location):
-        body = f'<html><body>Redirecting to <a href="{html.escape(location)}">{html.escape(location)}</a></body></html>'.encode("utf-8")
-        self._send_bytes(302, "text/html; charset=utf-8", body, {"Location": location})
+    def _send_static_cached(self, content_type, body_bytes, etag, send_body=True):
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        expires = email.utils.formatdate(time.time() + 604800, usegmt=True)
+        headers = {
+            "Cache-Control": "public, max-age=604800",
+            "Expires": expires,
+            "ETag": etag,
+        }
+        if inm and (inm == etag or inm == "*"):
+            self._send_bytes(304, content_type, b"", headers, send_body=False)
+            return
+        self._send_bytes(200, content_type, body_bytes, headers, send_body=send_body)
+
+    def _send_admin_html(self, page_bytes, send_body=True):
+        csrf_tok = self.server.get_csrf_token(self._get_admin_cookie())
+        protected = _inject_csrf_tokens(page_bytes, csrf_tok)
+        self._send_bytes(
+            200,
+            "text/html; charset=utf-8",
+            protected,
+            {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+            send_body=send_body,
+        )
+
+    def _send_redirect(self, location, extra_headers=None):
+        safe_loc = re.sub(r"[\r\n\x00]", "", str(location or "/"))
+        body = f'<html><body>Redirecting to <a href="{html.escape(safe_loc)}">{html.escape(safe_loc)}</a></body></html>'.encode("utf-8")
+        headers = {"Location": safe_loc}
+        if extra_headers:
+            headers.update(extra_headers)
+        self._send_bytes(302, "text/html; charset=utf-8", body, headers)
 
     def _send_error_page(self, status_code, title, message):
         body = f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
@@ -125,36 +348,91 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 </body></html>""".encode("utf-8")
         self._send_bytes(status_code, "text/html; charset=utf-8", body)
 
+    def _get_admin_password(self):
+        return (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip() or "P4ssw0rd"
+
+    def _get_admin_cookie(self):
+        raw_cookie = self.headers.get("Cookie", "")
+        if not raw_cookie:
+            return ""
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(raw_cookie)
+        except Exception:
+            return ""
+        morsel = c.get("retrohub_admin")
+        return morsel.value if morsel else ""
+
+    def _safe_admin_next(self, nxt):
+        nxt = (nxt or "").strip()
+        if nxt.startswith("/admin") and not nxt.startswith("//") and not nxt.startswith("/admin/login") and not nxt.startswith("/admin/logout"):
+            return nxt
+        return "/admin/settings"
+
     def _check_admin_auth(self):
-        admin_pw = (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip()
-        if not admin_pw:
+        if self.server.validate_admin_session(self._get_admin_cookie()):
             return True
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth[6:].strip()).decode("utf-8", errors="replace")
-                _, _, pw = decoded.partition(":")
-                if pw == admin_pw:
-                    return True
-            except Exception:
-                pass
-        self._send_bytes(
-            401,
-            "text/html; charset=utf-8",
-            b"<html><body>401 Unauthorized - RetroHub 98 Admin</body></html>",
-            {"WWW-Authenticate": 'Basic realm="RetroHub 98 Admin"'},
-        )
+        if self.command in ("GET", "HEAD"):
+            target = "/admin/login?next=" + urllib.parse.quote(self._safe_admin_next(self.path), safe="")
+            self._send_redirect(target)
+        else:
+            self._redirect_with_flash("/admin/login", err="Please log in to continue.")
         return False
 
-    def _read_form_post(self):
+    def _read_form_post_raw(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > 2 * 1024 * 1024:
+        if length <= 0 or length > 4 * 1024 * 1024:
             return {}
         raw = self.rfile.read(length).decode("utf-8", errors="replace")
-        parsed = urllib.parse.parse_qs(raw, keep_blank_values=True)
+        return urllib.parse.parse_qs(raw, keep_blank_values=True)
+
+    def _files_back_url(self, rel_posix):
+        rel_posix = (rel_posix or "").strip("/")
+        url = "/files/" + quote_url_path(rel_posix)
+        if rel_posix and not url.endswith("/"):
+            url += "/"
+        return url
+
+    def _stream_zip_download(self, item_rels, zip_filename, base_rel="", send_body=True):
+        upload_root = self.server.cfg.get_upload_dir()
+        tmp_path = build_temp_zip(upload_root, item_rels, base_rel=base_rel)
+        try:
+            file_size = os.path.getsize(tmp_path)
+            safe_name = ascii_safe_header_filename(zip_filename)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+            self.send_header("Content-Length", str(file_size))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body and file_size > 0:
+                try:
+                    with open(tmp_path, "rb") as f:
+                        while True:
+                            chunk = f.read(CHUNK_SIZE)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    pass
+            else:
+                try:
+                    self.wfile.flush()
+                except OSError:
+                    pass
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+    def _read_form_post(self):
+        parsed = self._read_form_post_raw()
         return {k: v[0] for k, v in parsed.items()}
 
     def _redirect_with_flash(self, target, msg=None, err=None):
@@ -223,33 +501,39 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         msg = query.get("msg", [None])[0]
         err = query.get("err", [None])[0]
 
-        # Static assets & icons
+        # Static assets & icons (RAM-cached + ETag/304 + HTTP/1.0 Expires for fast IE 5 loading)
+        if raw_path == "/assets/retrohub98.css":
+            ctype, data, etag = self.server._static_cache["css"]
+            self._send_static_cached(ctype, data, etag, send_body=send_body)
+            return
+
         if raw_path == "/assets/retrohub98-banner.gif":
-            p = self._banner_path()
-            if os.path.isfile(p):
-                with open(p, "rb") as f:
-                    data = f.read()
-                self._send_bytes(200, "image/gif", data, {"Cache-Control": "public, max-age=86400"}, send_body=send_body)
+            banner = self.server._static_cache.get("banner")
+            if banner:
+                ctype, data, etag = banner
+                self._send_static_cached(ctype, data, etag, send_body=send_body)
                 return
             self._send_error_page(404, "Not Found", "Banner not found.")
             return
 
         if raw_path.startswith("/icons/"):
             icon_name = raw_path[len("/icons/"):]
-            if icon_name in ICONS:
-                self._send_bytes(200, "image/gif", ICONS[icon_name], {"Cache-Control": "public, max-age=86400"}, send_body=send_body)
+            cached = self.server._static_cache["icons"].get(icon_name)
+            if cached:
+                data, etag = cached
+                self._send_static_cached("image/gif", data, etag, send_body=send_body)
                 return
             self._send_error_page(404, "Not Found", "Icon not found.")
             return
 
         if raw_path == "/favicon.ico":
-            ico_path = os.path.join(self.server.cfg.assets_dir, "retrohub98.ico")
-            if os.path.isfile(ico_path):
-                with open(ico_path, "rb") as f:
-                    data = f.read()
-                self._send_bytes(200, "image/x-icon", data, {"Cache-Control": "public, max-age=86400"}, send_body=send_body)
+            fav = self.server._static_cache.get("favicon")
+            if fav:
+                ctype, data, etag = fav
+                self._send_static_cached(ctype, data, etag, send_body=send_body)
                 return
-            self._send_bytes(200, "image/gif", ICONS["computer.gif"], {"Cache-Control": "public, max-age=86400"}, send_body=send_body)
+            data, etag = self.server._static_cache["icons"]["computer.gif"]
+            self._send_static_cached("image/gif", data, etag, send_body=send_body)
             return
 
         # Quick URL & Search Routers
@@ -259,38 +543,29 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if raw_path == "/go-url":
             target_url = (query.get("url", [""])[0] or "").strip()
-            via = (query.get("via", ["Reader"])[0] or "Reader").lower()
-            if "browservice" in via:
-                self._send_redirect(self._browservice_goto_url(target_url))
-            else:
-                self._send_redirect("/reader?url=" + urllib.parse.quote(target_url, safe=""))
+            self._send_redirect(self._browservice_goto_url(target_url))
             return
 
         if raw_path == "/search":
             q = (query.get("q", [""])[0] or "").strip()
-            mode = (query.get("mode", ["reader"])[0] or "reader").lower()
+            mode = (query.get("mode", ["browservice"])[0] or "browservice").lower()
             if not q:
                 self._send_redirect("/")
-                return
-            if mode == "browservice":
-                gurl = "https://www.google.com/search?q=" + urllib.parse.quote_plus(q)
-                self._send_redirect(self._browservice_goto_url(gurl))
                 return
             if mode == "frogfind":
                 self._send_redirect("http://frogfind.com/?q=" + urllib.parse.quote_plus(q))
                 return
-            res = search_web_ddg(q)
-            page = render_search_results_page(q, res, self._host_display(), self._has_banner())
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            gurl = "https://www.google.com/search?q=" + urllib.parse.quote_plus(q)
+            self._send_redirect(self._browservice_goto_url(gurl))
             return
 
-        # Built-in HTTPS Reader & Image Converter
+        # Legacy /reader links redirect straight to Browservice
         if raw_path == "/reader":
             target_url = (query.get("url", [""])[0] or "").strip()
-            show_images = query.get("images", ["1"])[0] != "0"
-            res = fetch_reader_page(target_url, show_images=show_images) if target_url else None
-            page = render_reader_page(target_url, show_images, res, self._host_display(), self._has_banner())
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            if target_url:
+                self._send_redirect(self._browservice_goto_url(target_url))
+            else:
+                self._send_redirect(self._browservice_goto_url("https://www.google.com/"))
             return
 
         if raw_path == "/reader-img":
@@ -352,6 +627,38 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 "application/octet-stream",
                 reg_text,
                 {"Content-Disposition": 'attachment; filename="Set-RetroHub-Homepage.reg"'},
+                send_body=send_body,
+            )
+            return
+
+        if raw_path == "/toolbox/sync-clock-win98.bat":
+            host_only = self._host_display().split(":")[0]
+            bat_text = (
+                "@echo off\r\n"
+                "echo ============================================================\r\n"
+                "echo   RetroHub 98 - Windows 95 / 98 / ME LAN Clock Sync\r\n"
+                "echo ============================================================\r\n"
+                f"echo Syncing system date and time from \\\\{host_only} ...\r\n"
+                f"NET TIME \\\\{host_only} /SET /YES\r\n"
+                "if errorlevel 1 goto err\r\n"
+                "echo.\r\n"
+                "echo Clock synced successfully!\r\n"
+                "goto done\r\n"
+                ":err\r\n"
+                "echo.\r\n"
+                f"echo NOTE: NET TIME uses Windows SMB time service on {host_only}.\r\n"
+                "echo Ensure Client for Microsoft Networks is installed (plus DSClient\r\n"
+                "echo from Essentials if connecting to Windows 10/11), or point any\r\n"
+                f"echo Win9x SNTP client (e.g. Dimension 4) at {host_only} (UDP 123).\r\n"
+                ":done\r\n"
+                "echo.\r\n"
+                "pause\r\n"
+            ).encode("ascii")
+            self._send_bytes(
+                200,
+                "application/octet-stream",
+                bat_text,
+                {"Content-Disposition": 'attachment; filename="Sync-Clock-Win98.bat"'},
                 send_body=send_body,
             )
             return
@@ -418,27 +725,47 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                         chunk = block if rem >= len(block) else block[:rem]
                         self.wfile.write(chunk)
                         rem -= len(chunk)
-                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    pass
+            else:
+                try:
+                    self.wfile.flush()
+                except OSError:
                     pass
             return
 
         # Retro Essentials Depot (/depot & /depot/download/<filename>)
         if raw_path in ("/depot", "/depot/"):
-            items = get_available_essentials(self.server.cfg.essentials_dir)
-            page = render_depot_page(items, CREDITS_LIST, self._host_display(), self._has_banner())
+            os_filter = (query.get("os", ["all"])[0] or "all").lower()
+            if os_filter not in ("all", "win9x", "winxp"):
+                os_filter = "all"
+            items = get_available_essentials(self.server.cfg.get_essentials_dirs(), os_filter=os_filter)
+            packs_list = self.server.packs.list_packs()
+            installed_packs = sum(1 for p in packs_list if p.get("installed"))
+            page = render_depot_page(
+                items,
+                CREDITS_LIST,
+                self._host_display(),
+                self._has_banner(),
+                os_filter=os_filter,
+                installed_packs=installed_packs,
+                total_packs=len(packs_list),
+                packs_status=self.server.packs.get_status(),
+            )
             self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
             return
 
         if raw_path.startswith("/depot/download/"):
             fname = raw_path[len("/depot/download/"):].strip("/")
-            fp, _ = find_essential_file(self.server.cfg.essentials_dir, fname)
+            fp, _ = find_essential_file(self.server.cfg.get_essentials_dirs(), fname)
             if not fp:
                 self._send_error_page(404, "Not Found", "Requested Retro Essentials package is not available.")
                 return
             self._serve_abs_file(fp, send_body=send_body)
             return
 
-        # Public AIM Sign-Up & Client Download Hub (/aim & /aim/configure-aim.reg)
+        # Public AIM Sign-Up & Patched Client Download Hub (/aim)
         if raw_path in ("/aim", "/aim/"):
             cfg_data = self.server.cfg.get_all()
             oscar_status = self.server.services.oscar.get_status()
@@ -449,7 +776,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     rooms = self.server.oscar_api.list_public_rooms()
                 except OscarAPIError:
                     pass
-            aim_fp, _ = find_essential_file(self.server.cfg.essentials_dir, "aim596089.exe")
+            aim_fp, _ = find_essential_file(self.server.cfg.get_essentials_dirs(), "aim596089_patched.exe")
             aim_avail = bool(aim_fp)
             aim_size = os.path.getsize(aim_fp) if aim_fp else 0
             page = render_aim_hub_page(
@@ -468,26 +795,6 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
             return
 
-        if raw_path == "/aim/configure-aim.reg":
-            ocfg = self.server.cfg.get_all()["oscar"]
-            adv_host = (ocfg.get("advertised_host") or "").strip() or self._host_display().split(":")[0]
-            oscar_port = int(ocfg.get("oscar_port", 5190))
-            port_hex = f"{oscar_port:08x}"
-            reg_text = (
-                "REGEDIT4\r\n\r\n"
-                "[HKEY_CURRENT_USER\\Software\\America Online\\AOL Instant Messenger (TM)\\CurrentVersion\\Login]\r\n"
-                f'"Login Server"="{adv_host}"\r\n'
-                f'"Login Port"=dword:{port_hex}\r\n'
-            ).encode("ascii")
-            self._send_bytes(
-                200,
-                "application/octet-stream",
-                reg_text,
-                {"Content-Disposition": 'attachment; filename="Configure-AIM-Server.reg"'},
-                send_body=send_body,
-            )
-            return
-
         # File downloads
         if raw_path.startswith("/download/"):
             self._serve_file_download(raw_path[len("/download/"):], send_body=send_body)
@@ -500,14 +807,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             oscar_status = self.server.services.oscar.get_status()
             adblock_status = self.server.services.adblock.get_status()
             ntp_status = self.server.services.ntp.get_status()
-            oscar_summary = {"user_count": 0, "session_count": 0, "room_count": 0}
-            if oscar_status["running"]:
-                try:
-                    oscar_summary["user_count"] = len(self.server.oscar_api.list_users())
-                    oscar_summary["session_count"] = int(self.server.oscar_api.list_sessions().get("count", 0))
-                    oscar_summary["room_count"] = len(self.server.oscar_api.list_public_rooms())
-                except OscarAPIError:
-                    pass
+            oscar_summary = self.server.get_cached_oscar_summary(oscar_status["running"])
             recent_files, file_stats = self._collect_upload_overview()
             weather = self.server.portal_cache.get_weather()
             news_items = self.server.portal_cache.get_news()
@@ -565,11 +865,259 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             order = query.get("order", ["asc"])[0]
             if order not in ("asc", "desc"):
                 order = "asc"
+            disk_free, disk_total = get_disk_usage(upload_root)
             page = render_directory_page(
                 abs_dir=abs_path,
                 rel_posix=rel_posix,
                 sort_by=sort_by,
                 order=order,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                disk_free=disk_free,
+                disk_total=disk_total,
+                active_fetches=self.server.url_fetcher.list_active_jobs(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        # File Manager: Recursive Search (/files-search)
+        if raw_path == "/files-search":
+            q = (query.get("q", [""])[0] or "").strip()
+            scope_rel = (query.get("in", [""])[0] or "").strip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            scope_abs, scope_clean = safe_resolve_path(upload_root, scope_rel)
+            if scope_abs is None or not os.path.isdir(scope_abs):
+                scope_clean = ""
+            if not q:
+                self._redirect_with_flash(self._files_back_url(scope_clean), err="Enter a search term.")
+                return
+            results, truncated = search_files(upload_root, q, scope_rel=scope_clean)
+            page = render_files_search_page(
+                query=q,
+                scope_rel=scope_clean,
+                results=results,
+                truncated=truncated,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        # File Manager: Inline Image Raw Serving (/files-raw/<rel>) — strictly image files only (prevents stored HTML/SVG XSS)
+        if raw_path.startswith("/files-raw/"):
+            rel_part = raw_path[len("/files-raw/"):].lstrip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            abs_path, _ = safe_resolve_path(upload_root, rel_part)
+            if abs_path is None or not os.path.isfile(abs_path):
+                self._send_error_page(404, "Not Found", "Image not found.")
+                return
+            if not is_image_viewable(abs_path):
+                self._send_error_page(403, "Forbidden", "Inline preview is only permitted for supported image files.")
+                return
+            mime = get_image_mime(abs_path)
+            try:
+                file_size = os.path.getsize(abs_path)
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(file_size))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if send_body and file_size > 0:
+                    with open(abs_path, "rb") as f:
+                        while True:
+                            chunk = f.read(CHUNK_SIZE)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                self.wfile.flush()
+            except (OSError, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
+
+        # File Manager: Text/Image Viewer & Editor (/files-view/<rel>)
+        if raw_path.startswith("/files-view/"):
+            rel_part = raw_path[len("/files-view/"):].lstrip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            abs_path, rel_posix = safe_resolve_path(upload_root, rel_part)
+            if abs_path is None or not os.path.isfile(abs_path):
+                self._send_error_page(404, "Not Found", "File not found in UPLOAD.")
+                return
+            filename = os.path.basename(abs_path)
+            parent_rel = "/".join(rel_posix.split("/")[:-1])
+            st = os.stat(abs_path)
+            if is_image_viewable(filename):
+                page = render_files_view_page(
+                    rel_posix=rel_posix,
+                    filename=filename,
+                    file_size=st.st_size,
+                    mtime=st.st_mtime,
+                    text_content="",
+                    is_image=True,
+                    edit_mode=False,
+                    uses_crlf=True,
+                    is_new=False,
+                    parent_rel=parent_rel,
+                    host_display=self._host_display(),
+                    has_banner=self._has_banner(),
+                    msg=msg,
+                    err=err,
+                )
+                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+                return
+            edit_mode = (query.get("edit", ["0"])[0] == "1")
+            try:
+                text_content, _, uses_crlf = read_text_file(abs_path)
+            except Exception as exc:
+                self._redirect_with_flash(self._files_back_url(parent_rel), err=str(exc))
+                return
+            page = render_files_view_page(
+                rel_posix=rel_posix,
+                filename=filename,
+                file_size=st.st_size,
+                mtime=st.st_mtime,
+                text_content=text_content,
+                is_image=False,
+                edit_mode=edit_mode,
+                uses_crlf=uses_crlf,
+                is_new=False,
+                parent_rel=parent_rel,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        # File Manager: New Text File (/files-newfile?in=<rel>)
+        if raw_path == "/files-newfile":
+            parent_rel = (query.get("in", [""])[0] or "").strip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            p_abs, p_clean = safe_resolve_path(upload_root, parent_rel)
+            if p_abs is None or not os.path.isdir(p_abs):
+                p_clean = ""
+            page = render_files_view_page(
+                rel_posix="",
+                filename="notes.txt",
+                file_size=0,
+                mtime=0,
+                text_content="",
+                is_image=False,
+                edit_mode=True,
+                uses_crlf=True,
+                is_new=True,
+                parent_rel=p_clean,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+                msg=msg,
+                err=err,
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        # File Manager: Properties & Checksums (/files-props/<rel>)
+        if raw_path.startswith("/files-props/"):
+            rel_part = raw_path[len("/files-props/"):].lstrip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            abs_path, rel_posix = safe_resolve_path(upload_root, rel_part)
+            if abs_path is None or not rel_posix or not os.path.exists(abs_path):
+                self._send_error_page(404, "Not Found", "Item not found in UPLOAD.")
+                return
+            name = os.path.basename(abs_path)
+            parent_rel = "/".join(rel_posix.split("/")[:-1])
+            st = os.stat(abs_path)
+            is_dir = os.path.isdir(abs_path)
+            if is_dir:
+                icon, file_type = "folder.gif", "File Folder"
+                fcounts = folder_stats(abs_path)
+                hashes = None
+            else:
+                icon, file_type = classify_file(name)
+                fcounts = None
+                hashes = compute_file_hashes(abs_path) if (query.get("hash", ["0"])[0] == "1") else None
+            page = render_files_props_page(
+                rel_posix=rel_posix,
+                name=name,
+                is_dir=is_dir,
+                file_type=file_type,
+                icon=icon,
+                size=st.st_size,
+                ctime=st.st_ctime,
+                mtime=st.st_mtime,
+                folder_counts=fcounts,
+                hashes=hashes,
+                parent_rel=parent_rel,
+                host_display=self._host_display(),
+                has_banner=self._has_banner(),
+            )
+            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            return
+
+        # File Manager: Download Folder as ZIP (/files-zip?path=<rel>)
+        if raw_path == "/files-zip":
+            rel_part = (query.get("path", [""])[0] or "").strip("/")
+            upload_root = self.server.cfg.get_upload_dir()
+            abs_path, rel_posix = safe_resolve_path(upload_root, rel_part)
+            if abs_path is None or not os.path.isdir(abs_path):
+                self._redirect_with_flash("/files/", err="Folder not found.")
+                return
+            # Collect direct children so zip entries are clean relative to this folder
+            child_rels = []
+            try:
+                for entry in os.scandir(abs_path):
+                    if entry.name in HIDDEN_FILES:
+                        continue
+                    c_rel = f"{rel_posix}/{entry.name}" if rel_posix else entry.name
+                    child_rels.append(c_rel)
+            except OSError as exc:
+                self._redirect_with_flash(self._files_back_url(rel_posix), err=f"Could not read folder: {exc}")
+                return
+            if not child_rels:
+                self._redirect_with_flash(self._files_back_url(rel_posix), err="Cannot download an empty folder as ZIP.")
+                return
+            zip_name = (os.path.basename(abs_path) if rel_posix else "UPLOAD") + ".zip"
+            try:
+                self._stream_zip_download(child_rels, zip_name, base_rel=rel_posix, send_body=send_body)
+            except Exception as exc:
+                self._redirect_with_flash(self._files_back_url(rel_posix), err=f"ZIP creation failed: {exc}")
+            return
+
+        # File Manager: Background URL Fetch Progress (/files-fetch/status?id=...)
+        if raw_path == "/files-fetch/status":
+            job_id = (query.get("id", [""])[0] or "").strip()
+            job = self.server.url_fetcher.get_job(job_id)
+            if not job:
+                self._redirect_with_flash("/files/", err="Download job not found or expired.")
+                return
+            page = render_files_fetch_progress_page(job, self._host_display(), self._has_banner())
+            self._send_bytes(
+                200,
+                "text/html; charset=utf-8",
+                page,
+                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+                send_body=send_body,
+            )
+            return
+
+        # Admin Login / Logout (unauthenticated routes)
+        if raw_path == "/admin/login":
+            nxt = self._safe_admin_next(query.get("next", [""])[0])
+            if self.server.validate_admin_session(self._get_admin_cookie()):
+                self._send_redirect(nxt)
+                return
+            page = render_admin_login_page(
+                next_path=nxt,
                 host_display=self._host_display(),
                 has_banner=self._has_banner(),
                 msg=msg,
@@ -582,6 +1130,11 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
                 send_body=send_body,
             )
+            return
+
+        if raw_path == "/admin/logout":
+            # Logout is POST-only (CSRF-protected) so a stray GET link/img cannot force-logout the admin
+            self._send_redirect("/")
             return
 
         # Admin Routes (/admin/aim, /admin/settings)
@@ -620,13 +1173,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     msg=msg,
                     err=err,
                 )
-                self._send_bytes(
-                    200,
-                    "text/html; charset=utf-8",
-                    page,
-                    {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                    send_body=send_body,
-                )
+                self._send_admin_html(page, send_body=send_body)
                 return
 
             if raw_path == "/admin/settings":
@@ -645,28 +1192,60 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     updater_status=upd_st,
                     bv_logs=self.server.services.browservice.get_logs(80),
                     has_banner=self._has_banner(),
+                    packs=self.server.packs.list_packs(),
+                    packs_status=self.server.packs.get_status(),
+                    crash_reports=self.server.services.list_crash_reports(),
                     msg=msg,
                     err=err,
                 )
+                self._send_admin_html(page, send_body=send_body)
+                return
+
+            if raw_path.startswith("/admin/crash-report/"):
+                fname = raw_path[len("/admin/crash-report/"):].strip("/")
+                if not re.fullmatch(r"[A-Za-z0-9._-]+\.txt", fname):
+                    self._send_error_page(400, "Invalid Filename", "Invalid diagnostic report name.")
+                    return
+                rdir = os.path.realpath(self.server.services.crash_reports_dir())
+                fpath = os.path.realpath(os.path.join(rdir, fname))
+                if not fpath.startswith(rdir + os.sep) or not os.path.isfile(fpath):
+                    self._send_error_page(404, "Not Found", "Crash report file not found.")
+                    return
+                with open(fpath, "rb") as f:
+                    data = f.read()
                 self._send_bytes(
                     200,
-                    "text/html; charset=utf-8",
-                    page,
+                    "text/plain; charset=utf-8",
+                    data,
+                    {"Content-Disposition": f'attachment; filename="{fname}"', "Cache-Control": "no-store"},
+                    send_body=send_body,
+                )
+                return
+
+            if raw_path == "/admin/packs/status.json":
+                payload = json.dumps(self.server.packs.get_status()).encode("utf-8")
+                self._send_bytes(
+                    200,
+                    "application/json; charset=utf-8",
+                    payload,
                     {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
                     send_body=send_body,
                 )
                 return
 
+            if raw_path == "/admin/packs/status":
+                page = render_packs_progress_page(
+                    self.server.packs.get_status(),
+                    self._host_display(),
+                    self._has_banner(),
+                )
+                self._send_admin_html(page, send_body=send_body)
+                return
+
             if raw_path == "/admin/update/status":
                 upd_st = self.server.updater.get_status() if self.server.updater else {}
                 page = render_update_progress_page(upd_st, self._host_display(), self._has_banner())
-                self._send_bytes(
-                    200,
-                    "text/html; charset=utf-8",
-                    page,
-                    {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                    send_body=send_body,
-                )
+                self._send_admin_html(page, send_body=send_body)
                 return
 
         self._send_error_page(404, "Not Found", "The requested page does not exist.")
@@ -724,6 +1303,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
         if not send_body or length == 0:
+            try:
+                self.wfile.flush()
+            except OSError:
+                pass
             return
 
         try:
@@ -737,7 +1320,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
 
     # -----------------------------------------------------------------------
@@ -780,6 +1364,360 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._redirect_with_flash(back_url, msg="Uploaded: " + ", ".join(saved))
             return
 
+        # File Manager: Explorer Toolbar Action Dispatcher (/files-action)
+        if raw_path == "/files-action":
+            raw_form = self._read_form_post_raw()
+            cwd = (raw_form.get("cwd", [""])[0] or "").strip("/")
+            selected = [s for s in raw_form.get("sel", []) if s]
+            back_url = self._files_back_url(cwd)
+            upload_root = self.server.cfg.get_upload_dir()
+
+            op = ""
+            for key in ("op_rename", "op_move", "op_copy", "op_delete", "op_zip", "op_extract", "op_props"):
+                if key in raw_form:
+                    op = key[3:]
+                    break
+            if not op:
+                op = (raw_form.get("op", [""])[0] or "").strip().lower()
+
+            if not selected:
+                self._redirect_with_flash(back_url, err="Please check at least one file or folder first.")
+                return
+
+            if op == "rename":
+                if len(selected) != 1:
+                    self._redirect_with_flash(back_url, err="Please select exactly ONE file or folder to rename.")
+                    return
+                abs_p, clean_rel = safe_resolve_path(upload_root, selected[0])
+                if abs_p is None or not clean_rel or not os.path.exists(abs_p):
+                    self._redirect_with_flash(back_url, err="Selected item no longer exists.")
+                    return
+                page = render_files_rename_page(
+                    cwd_rel=cwd,
+                    item_rel=clean_rel,
+                    item_name=os.path.basename(abs_p),
+                    is_dir=os.path.isdir(abs_p),
+                    host_display=self._host_display(),
+                    has_banner=self._has_banner(),
+                )
+                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                return
+
+            if op in ("move", "copy"):
+                items_info = []
+                sel_dirs = []
+                for rel in selected:
+                    abs_p, clean_rel = safe_resolve_path(upload_root, rel)
+                    if abs_p is None or not clean_rel or not os.path.exists(abs_p):
+                        continue
+                    is_d = os.path.isdir(abs_p)
+                    if is_d:
+                        sel_dirs.append(clean_rel)
+                    items_info.append({
+                        "rel": clean_rel,
+                        "name": os.path.basename(abs_p),
+                        "is_dir": is_d,
+                        "size": 0 if is_d else os.path.getsize(abs_p),
+                    })
+                if not items_info:
+                    self._redirect_with_flash(back_url, err="None of the selected items could be found.")
+                    return
+                all_folders = list_all_subfolders(upload_root, exclude_rels=sel_dirs)
+                page = render_files_transfer_page(
+                    mode=op,
+                    cwd_rel=cwd,
+                    items_info=items_info,
+                    all_folders=all_folders,
+                    host_display=self._host_display(),
+                    has_banner=self._has_banner(),
+                )
+                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                return
+
+            if op == "delete":
+                items_info = []
+                for rel in selected:
+                    abs_p, clean_rel = safe_resolve_path(upload_root, rel)
+                    if abs_p is None or not clean_rel or not os.path.exists(abs_p):
+                        continue
+                    if os.path.isdir(abs_p):
+                        fc, dc, tb = folder_stats(abs_p)
+                        items_info.append({
+                            "rel": clean_rel,
+                            "name": os.path.basename(abs_p),
+                            "is_dir": True,
+                            "file_count": fc,
+                            "dir_count": dc,
+                            "total_bytes": tb,
+                        })
+                    else:
+                        items_info.append({
+                            "rel": clean_rel,
+                            "name": os.path.basename(abs_p),
+                            "is_dir": False,
+                            "size": os.path.getsize(abs_p),
+                        })
+                if not items_info:
+                    self._redirect_with_flash(back_url, err="None of the selected items could be found.")
+                    return
+                page = render_files_delete_confirm_page(
+                    cwd_rel=cwd,
+                    items_info=items_info,
+                    host_display=self._host_display(),
+                    has_banner=self._has_banner(),
+                )
+                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                return
+
+            if op == "zip":
+                if len(selected) == 1:
+                    base_nm = os.path.splitext(os.path.basename(selected[0]))[0] or "archive"
+                    zip_name = sanitize_filename(base_nm) + ".zip"
+                else:
+                    zip_name = f"RetroHub-Selected-{len(selected)}.zip"
+                try:
+                    self._stream_zip_download(selected, zip_name, base_rel=cwd, send_body=True)
+                except Exception as exc:
+                    self._redirect_with_flash(back_url, err=f"ZIP creation failed: {exc}")
+                return
+
+            if op == "extract":
+                if len(selected) != 1:
+                    self._redirect_with_flash(back_url, err="Please select exactly ONE .zip file to extract.")
+                    return
+                abs_p, clean_rel = safe_resolve_path(upload_root, selected[0])
+                if abs_p is None or not os.path.isfile(abs_p) or not is_zip_file(abs_p):
+                    self._redirect_with_flash(back_url, err="Extract ZIP only works on a selected .zip file.")
+                    return
+                all_folders = list_all_subfolders(upload_root)
+                page = render_files_extract_page(
+                    cwd_rel=cwd,
+                    zip_rel=clean_rel,
+                    zip_name=os.path.basename(abs_p),
+                    zip_size=os.path.getsize(abs_p),
+                    all_folders=all_folders,
+                    host_display=self._host_display(),
+                    has_banner=self._has_banner(),
+                )
+                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                return
+
+            if op == "props":
+                if len(selected) != 1:
+                    self._redirect_with_flash(back_url, err="Please select exactly ONE file or folder to inspect Properties.")
+                    return
+                self._send_redirect("/files-props/" + quote_url_path(selected[0]))
+                return
+
+            self._redirect_with_flash(back_url, err="Unknown file manager action.")
+            return
+
+        # File Manager: Create New Folder (/files-mkdir)
+        if raw_path == "/files-mkdir":
+            form = self._read_form_post()
+            cwd = (form.get("cwd", "") or "").strip("/")
+            folder_name = form.get("folder_name", "")
+            back_url = self._files_back_url(cwd)
+            try:
+                _, clean_name = create_folder(self.server.cfg.get_upload_dir(), cwd, folder_name)
+                self._redirect_with_flash(back_url, msg=f"Created folder '{clean_name}'.")
+            except Exception as exc:
+                self._redirect_with_flash(back_url, err=str(exc))
+            return
+
+        # File Manager: Rename (/files-rename)
+        if raw_path == "/files-rename":
+            form = self._read_form_post()
+            cwd = (form.get("cwd", "") or "").strip("/")
+            item_rel = (form.get("item", "") or "").strip("/")
+            new_name = form.get("new_name", "")
+            back_url = self._files_back_url(cwd)
+            upload_root = self.server.cfg.get_upload_dir()
+            try:
+                _, clean_new = rename_entry(upload_root, item_rel, new_name)
+                self._redirect_with_flash(back_url, msg=f"Renamed to '{clean_new}'.")
+            except Exception as exc:
+                abs_p, clean_rel = safe_resolve_path(upload_root, item_rel)
+                if abs_p and clean_rel and os.path.exists(abs_p):
+                    page = render_files_rename_page(
+                        cwd_rel=cwd,
+                        item_rel=clean_rel,
+                        item_name=os.path.basename(abs_p),
+                        is_dir=os.path.isdir(abs_p),
+                        host_display=self._host_display(),
+                        has_banner=self._has_banner(),
+                        err=str(exc),
+                    )
+                    self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                else:
+                    self._redirect_with_flash(back_url, err=str(exc))
+            return
+
+        # File Manager: Move (/files-move)
+        if raw_path == "/files-move":
+            raw_form = self._read_form_post_raw()
+            cwd = (raw_form.get("cwd", [""])[0] or "").strip("/")
+            dest = (raw_form.get("dest", [""])[0] or "").strip("/")
+            overwrite = (raw_form.get("overwrite", ["0"])[0] == "1")
+            selected = [s for s in raw_form.get("sel", []) if s]
+            back_url = self._files_back_url(cwd)
+            try:
+                moved, skipped = move_entries(self.server.cfg.get_upload_dir(), selected, dest, overwrite=overwrite)
+                dest_lbl = "UPLOAD\\" + dest.replace("/", "\\") if dest else "UPLOAD"
+                if moved:
+                    msg_txt = f"Moved {len(moved)} item(s) to {dest_lbl}: " + ", ".join(moved[:5])
+                    if len(moved) > 5:
+                        msg_txt += f" (+{len(moved) - 5} more)"
+                    if skipped:
+                        msg_txt += f" | Skipped: {', '.join(skipped[:3])}"
+                    self._redirect_with_flash(self._files_back_url(dest), msg=msg_txt)
+                else:
+                    self._redirect_with_flash(back_url, err="Nothing moved. " + ("; ".join(skipped) if skipped else ""))
+            except Exception as exc:
+                self._redirect_with_flash(back_url, err=f"Move failed: {exc}")
+            return
+
+        # File Manager: Copy (/files-copy)
+        if raw_path == "/files-copy":
+            raw_form = self._read_form_post_raw()
+            cwd = (raw_form.get("cwd", [""])[0] or "").strip("/")
+            dest = (raw_form.get("dest", [""])[0] or "").strip("/")
+            overwrite = (raw_form.get("overwrite", ["0"])[0] == "1")
+            selected = [s for s in raw_form.get("sel", []) if s]
+            back_url = self._files_back_url(cwd)
+            try:
+                copied, skipped = copy_entries(self.server.cfg.get_upload_dir(), selected, dest, overwrite=overwrite)
+                dest_lbl = "UPLOAD\\" + dest.replace("/", "\\") if dest else "UPLOAD"
+                if copied:
+                    msg_txt = f"Copied {len(copied)} item(s) to {dest_lbl}: " + ", ".join(copied[:5])
+                    if len(copied) > 5:
+                        msg_txt += f" (+{len(copied) - 5} more)"
+                    if skipped:
+                        msg_txt += f" | Skipped: {', '.join(skipped[:3])}"
+                    self._redirect_with_flash(self._files_back_url(dest), msg=msg_txt)
+                else:
+                    self._redirect_with_flash(back_url, err="Nothing copied. " + ("; ".join(skipped) if skipped else ""))
+            except Exception as exc:
+                self._redirect_with_flash(back_url, err=f"Copy failed: {exc}")
+            return
+
+        # File Manager: Confirmed Permanent Delete (/files-delete)
+        if raw_path == "/files-delete":
+            raw_form = self._read_form_post_raw()
+            cwd = (raw_form.get("cwd", [""])[0] or "").strip("/")
+            confirm = (raw_form.get("confirm", [""])[0] or "").strip().lower()
+            selected = [s for s in raw_form.get("sel", []) if s]
+            back_url = self._files_back_url(cwd)
+            if confirm != "yes" or not selected:
+                self._redirect_with_flash(back_url, err="Delete cancelled.")
+                return
+            deleted, errors = delete_entries(self.server.cfg.get_upload_dir(), selected)
+            if deleted and not errors:
+                summary = f"Permanently deleted {len(deleted)} item(s): " + ", ".join(deleted[:5])
+                if len(deleted) > 5:
+                    summary += f" (+{len(deleted) - 5} more)"
+                self._redirect_with_flash(back_url, msg=summary)
+            elif deleted and errors:
+                self._redirect_with_flash(back_url, err=f"Deleted {len(deleted)}, failed {len(errors)}: {errors[0]}")
+            else:
+                self._redirect_with_flash(back_url, err="Delete failed: " + (errors[0] if errors else "No items deleted."))
+            return
+
+        # File Manager: Extract ZIP on Server (/files-extract)
+        if raw_path == "/files-extract":
+            form = self._read_form_post()
+            cwd = (form.get("cwd", "") or "").strip("/")
+            zip_rel = (form.get("zip_rel", "") or "").strip("/")
+            dest = (form.get("dest", "") or "").strip("/")
+            into_sub = (form.get("into_subfolder", "0") == "1")
+            overwrite = (form.get("overwrite", "0") == "1")
+            back_url = self._files_back_url(cwd)
+            try:
+                target_rel, fcount, dcount = extract_zip_safe(
+                    self.server.cfg.get_upload_dir(),
+                    zip_rel,
+                    dest,
+                    into_subfolder=into_sub,
+                    overwrite=overwrite,
+                )
+                self._redirect_with_flash(
+                    self._files_back_url(target_rel),
+                    msg=f"Extracted {fcount} file(s) from '{os.path.basename(zip_rel)}'.",
+                )
+            except Exception as exc:
+                self._redirect_with_flash(back_url, err=f"ZIP extract failed: {exc}")
+            return
+
+        # File Manager: Save Edited or New Text File (/files-save)
+        if raw_path == "/files-save":
+            form = self._read_form_post()
+            is_new = (form.get("is_new", "0") == "1")
+            parent_rel = (form.get("parent", "") or "").strip("/")
+            use_crlf = (form.get("crlf", "0") == "1")
+            content = form.get("content", "")
+            upload_root = self.server.cfg.get_upload_dir()
+
+            if is_new:
+                raw_fn = form.get("filename", "")
+                clean_fn = sanitize_filename(raw_fn)
+                overwrite = (form.get("overwrite", "0") == "1")
+                if not clean_fn:
+                    self._redirect_with_flash(f"/files-newfile?in={urllib.parse.quote(parent_rel)}", err="Enter a valid filename.")
+                    return
+                parent_abs, parent_clean = safe_resolve_path(upload_root, parent_rel)
+                if parent_abs is None or not os.path.isdir(parent_abs):
+                    self._redirect_with_flash("/files/", err="Target folder does not exist.")
+                    return
+                target_abs = os.path.join(parent_abs, clean_fn)
+                final_fn = clean_fn
+                if os.path.exists(target_abs):
+                    if os.path.isdir(target_abs) or not overwrite:
+                        target_abs, final_fn = deduplicate_path(parent_abs, clean_fn)
+                try:
+                    write_text_file(target_abs, content, use_crlf=use_crlf)
+                except Exception as exc:
+                    self._redirect_with_flash(self._files_back_url(parent_clean), err=f"Could not save file: {exc}")
+                    return
+                saved_rel = f"{parent_clean}/{final_fn}" if parent_clean else final_fn
+                self._redirect_with_flash("/files-view/" + quote_url_path(saved_rel), msg=f"Created '{final_fn}'.")
+                return
+            else:
+                item_rel = (form.get("item", "") or "").strip("/")
+                abs_p, clean_rel = safe_resolve_path(upload_root, item_rel)
+                if abs_p is None or not clean_rel or not os.path.isfile(abs_p):
+                    self._redirect_with_flash(self._files_back_url(parent_rel), err="File no longer exists.")
+                    return
+                try:
+                    write_text_file(abs_p, content, use_crlf=use_crlf)
+                except Exception as exc:
+                    self._redirect_with_flash("/files-view/" + quote_url_path(clean_rel) + "?edit=1", err=f"Save failed: {exc}")
+                    return
+                self._redirect_with_flash("/files-view/" + quote_url_path(clean_rel), msg=f"Saved '{os.path.basename(abs_p)}'.")
+                return
+
+        # File Manager: Start Server-Side URL Fetch (/files-fetch)
+        if raw_path == "/files-fetch":
+            form = self._read_form_post()
+            cwd = (form.get("cwd", "") or "").strip("/")
+            url = (form.get("url", "") or "").strip()
+            custom_fn = (form.get("filename", "") or "").strip()
+            overwrite = (form.get("overwrite", "0") == "1")
+            back_url = self._files_back_url(cwd)
+            try:
+                job_id = self.server.url_fetcher.start_fetch(url, cwd, custom_filename=custom_fn, overwrite=overwrite)
+                self._send_redirect("/files-fetch/status?id=" + urllib.parse.quote(job_id))
+            except Exception as exc:
+                self._redirect_with_flash(back_url, err=str(exc))
+            return
+
+        # File Manager: Cancel URL Fetch (/files-fetch/cancel)
+        if raw_path == "/files-fetch/cancel":
+            form = self._read_form_post()
+            job_id = (form.get("id", "") or "").strip()
+            self.server.url_fetcher.cancel_job(job_id)
+            self._send_redirect("/files-fetch/status?id=" + urllib.parse.quote(job_id))
+            return
+
         # RetroClip Add / Delete (accessible from any LAN retro PC)
         if raw_path == "/clip/add":
             form = self._read_form_post()
@@ -817,25 +1755,73 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             try:
                 self.server.oscar_api.create_user(sn, pw)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash("/aim", msg=f"Account '{sn}' created! Download AIM 5.9 on the right and sign in.")
             except OscarAPIError as exc:
                 self._redirect_with_flash("/aim", err=str(exc))
             return
 
-        # Admin POST actions
-        if raw_path.startswith("/admin/"):
+        # Admin Login / Logout POST
+        if raw_path == "/admin/login":
+            form = self._read_form_post()
+            pw = form.get("password") or ""
+            nxt = self._safe_admin_next(form.get("next") or "")
+            client_ip = self.client_address[0]
+            limited, wait_sec = self.server.is_login_rate_limited(client_ip)
+            if limited:
+                q_next = urllib.parse.quote(nxt, safe="")
+                q_err = urllib.parse.quote(f"Too many failed login attempts. Please wait {wait_sec}s and try again.")
+                self._send_redirect(f"/admin/login?next={q_next}&err={q_err}")
+                return
+            if hmac.compare_digest(pw, self._get_admin_password()):
+                self.server.clear_login_failures(client_ip)
+                token = self.server.create_admin_session()
+                self._send_redirect(
+                    nxt,
+                    {"Set-Cookie": f"retrohub_admin={token}; Path=/; HttpOnly; SameSite=Lax"},
+                )
+            else:
+                self.server.record_login_failure(client_ip)
+                q_next = urllib.parse.quote(nxt, safe="")
+                q_err = urllib.parse.quote("Incorrect password. Please try again.")
+                self._send_redirect(f"/admin/login?next={q_next}&err={q_err}")
+            return
+
+        # Admin POST actions (all CSRF-protected, including /admin/logout)
+        if raw_path == "/admin/logout" or raw_path.startswith("/admin/"):
             if not self._check_admin_auth():
                 return
-            self._handle_admin_post(raw_path)
+            raw_form = self._read_form_post_raw()
+            sess_tok = self._get_admin_cookie()
+            expected_csrf = self.server.get_csrf_token(sess_tok)
+            got_csrf = (raw_form.get("csrf_token", [""])[0] or "").strip()
+            if not expected_csrf or not hmac.compare_digest(got_csrf, expected_csrf):
+                dest = "/admin/aim" if raw_path.startswith("/admin/aim") else "/admin/settings"
+                self._redirect_with_flash(dest, err="Session security token expired or missing — please submit the form again.")
+                return
+            if raw_path == "/admin/logout":
+                self.server.revoke_admin_session(sess_tok)
+                self._send_redirect(
+                    "/admin/login?msg=" + urllib.parse.quote("Logged out."),
+                    {"Set-Cookie": "retrohub_admin=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"},
+                )
+                return
+            self._handle_admin_post(raw_path, raw_form)
             return
 
         self._send_error_page(404, "Not Found", "Unknown POST target.")
 
-    def _handle_admin_post(self, raw_path):
-        form = self._read_form_post()
+    def _handle_admin_post(self, raw_path, raw_form):
+        form = {k: v[0] for k, v in raw_form.items()}
         referer = self.headers.get("Referer", "")
         back_settings = "/admin/settings"
         back_aim = "/admin/aim"
+
+        def _valid_port(val, default_val):
+            p = int(val or default_val)
+            if p < 1 or p > 65535:
+                raise ValueError("Port must be between 1 and 65535.")
+            return p
 
         m = re.match(r"^/admin/service/(browservice|oscar)/(start|stop|restart)$", raw_path)
         if m:
@@ -854,6 +1840,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             try:
                 self.server.oscar_api.create_user(sn, pw)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash(back_aim, msg=f"Created AIM account '{sn}'.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
@@ -863,6 +1850,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             sn = (form.get("screen_name") or "").strip()
             try:
                 self.server.oscar_api.delete_user(sn)
+                self.server.invalidate_oscar_summary()
                 self._redirect_with_flash(back_aim, msg=f"Deleted account '{sn}'.")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
@@ -889,10 +1877,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 elif action == "unsuspend":
                     self.server.oscar_api.update_account(sn, suspended_status="")
                     self._redirect_with_flash(back_aim, msg=f"Unsuspended '{sn}'.")
-                elif action == "set_admin":
+                elif action == "set_bot":
                     val = form.get("value") == "1"
-                    self.server.oscar_api.update_account(sn, is_admin=val)
-                    self._redirect_with_flash(back_aim, msg=f"Set admin={val} for '{sn}'.")
+                    self.server.oscar_api.update_account(sn, is_bot=val)
+                    self._redirect_with_flash(back_aim, msg=f"{'Marked' if val else 'Unmarked'} '{sn}' as Bot.")
                 else:
                     self._redirect_with_flash(back_aim, err="Unknown account flag action.")
             except OscarAPIError as exc:
@@ -944,20 +1932,21 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._redirect_with_flash(back_aim, err=str(exc))
             return
 
-        if raw_path == "/admin/aim/popup":
+        if raw_path in ("/admin/aim/broadcast", "/admin/aim/popup"):
+            sender = (form.get("from") or "").strip()
             message = (form.get("message") or "").strip()
             url = (form.get("url") or "").strip()
-            broadcast = form.get("broadcast") == "1"
-            recipient = (form.get("recipient") or "").strip()
-            if not message:
-                self._redirect_with_flash(back_aim, err="Popup message is required.")
+            include_offline = form.get("include_offline") == "1"
+            if not sender or not message:
+                self._redirect_with_flash(back_aim, err="From account and broadcast message are required.")
                 return
-            if not broadcast and not recipient:
-                self._redirect_with_flash(back_aim, err="Check Broadcast or enter a recipient.")
-                return
+            full_text = f"{message} ({url})" if url else message
             try:
-                self.server.oscar_api.send_popup(message=message, recipients=[recipient] if not broadcast else None, broadcast=broadcast, url=url)
-                self._redirect_with_flash(back_aim, msg="Sent AIM popup.")
+                sent, errs = self.server.oscar_api.broadcast_im(sender, full_text, include_offline=include_offline)
+                if errs:
+                    self._redirect_with_flash(back_aim, msg=f"Broadcast sent to {sent} user(s); {len(errs)} failed ({errs[0]}).")
+                else:
+                    self._redirect_with_flash(back_aim, msg=f"Broadcast announcement sent from '{sender}' to {sent} user(s).")
             except OscarAPIError as exc:
                 self._redirect_with_flash(back_aim, err=str(exc))
             return
@@ -966,41 +1955,49 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             try:
                 updates = {
                     "advertised_host": (form.get("advertised_host") or "").strip(),
-                    "oscar_port": int(form.get("oscar_port") or 5190),
-                    "toc_port": int(form.get("toc_port") or 9898),
-                    "api_port": int(form.get("api_port") or 8085),
+                    "oscar_port": _valid_port(form.get("oscar_port"), 5190),
+                    "toc_port": _valid_port(form.get("toc_port"), 9898),
+                    "api_port": _valid_port(form.get("api_port"), 8085),
                     "icq_legacy_enabled": form.get("icq_legacy_enabled") == "1",
-                    "icq_legacy_port": int(form.get("icq_legacy_port") or 4000),
+                    "icq_legacy_port": _valid_port(form.get("icq_legacy_port"), 4000),
                     "webapi_enabled": form.get("webapi_enabled") == "1",
-                    "webapi_port": int(form.get("webapi_port") or 8081),
+                    "webapi_port": _valid_port(form.get("webapi_port"), 8081),
                     "disable_auth": form.get("disable_auth") == "1",
                     "allow_self_signup": form.get("allow_self_signup") == "1",
                     "auto_start": form.get("auto_start") == "1",
                 }
             except ValueError:
-                self._redirect_with_flash(back_aim, err="Ports must be valid numbers.")
+                self._redirect_with_flash(back_aim, err="Ports must be valid numbers between 1 and 65535.")
                 return
             self.server.cfg.update_section("oscar", updates)
             ok, text = self.server.services.oscar.restart()
+            self.server.invalidate_oscar_summary()
             self._redirect_with_flash(back_aim, msg=f"Saved Open OSCAR settings. {text}" if ok else None, err=None if ok else text)
             return
 
         # --- Browservice / AdBlock / Portal / Hub Settings ---
         if raw_path == "/admin/settings/save-browservice":
             try:
+                bv_port = _valid_port(form.get("port"), 8080)
+                win_limit = int(form.get("window_limit") or 16)
+                if win_limit < 1 or win_limit > 64:
+                    raise ValueError("Window limit must be 1-64.")
+                quality = (form.get("default_quality") or "85").strip()
+                if quality not in ("PNG", "95", "85", "75", "60", "45"):
+                    quality = "85"
                 updates = {
-                    "port": int(form.get("port") or 8080),
+                    "port": bv_port,
                     "start_page": (form.get("start_page") or "").strip(),
-                    "default_quality": (form.get("default_quality") or "PNG").strip(),
+                    "default_quality": quality,
                     "initial_zoom": (form.get("initial_zoom") or "1").strip(),
-                    "window_limit": int(form.get("window_limit") or 16),
+                    "window_limit": win_limit,
                     "show_control_bar": form.get("show_control_bar") == "1",
                     "show_soft_navigation_buttons": form.get("show_soft_navigation_buttons") == "1",
                     "navigation_forwarding": form.get("navigation_forwarding") == "1",
                     "auto_start": form.get("auto_start") == "1",
                 }
-            except ValueError:
-                self._redirect_with_flash(back_settings, err="Port and Window Limit must be valid numbers.")
+            except ValueError as exc:
+                self._redirect_with_flash(back_settings, err=f"Invalid Browservice setting: {exc}")
                 return
             self.server.cfg.update_section("browservice", updates)
             ok, text = self.server.services.browservice.restart()
@@ -1009,9 +2006,9 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if raw_path == "/admin/settings/save-adblock":
             try:
-                port = int(form.get("port") or 8086)
+                port = _valid_port(form.get("port"), 8086)
             except ValueError:
-                self._redirect_with_flash(back_settings, err="AdBlock port must be a valid number.")
+                self._redirect_with_flash(back_settings, err="AdBlock port must be between 1 and 65535.")
                 return
             enabled = form.get("enabled") == "1"
             updates = {
@@ -1040,14 +2037,113 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if raw_path == "/admin/settings/save-portal":
+            tunit = (form.get("temp_unit") or "F").strip().upper()
+            if tunit not in ("F", "C"):
+                tunit = "F"
+            try:
+                max_hl = int(form.get("max_headlines", "8"))
+            except ValueError:
+                max_hl = 8
+            max_hl = max(4, min(20, max_hl))
+            show_news = form.get("show_news") == "1"
             updates = {
                 "weather_location": (form.get("weather_location") or "").strip(),
+                "temp_unit": tunit,
                 "show_weather": form.get("show_weather") == "1",
-                "show_news": form.get("show_news") == "1",
+                "show_news": show_news,
+                "max_headlines": max_hl,
             }
             self.server.cfg.update_section("portal", updates)
             self.server.portal_cache.get_weather(force=True)
+            self.server.portal_cache.invalidate_news()
+            if show_news:
+                self.server.portal_cache.get_news(force=False)
             self._redirect_with_flash(back_settings, msg="Saved Start Page portal settings.")
+            return
+
+        if raw_path == "/admin/settings/add-rss-feed":
+            back_hl = back_settings + "#headlines"
+            name = (form.get("name") or "").strip()
+            url = (form.get("url") or "").strip()
+            if not url:
+                self._redirect_with_flash(back_hl, err="RSS/Atom Feed URL is required.")
+                return
+            if "://" not in url:
+                url = "https://" + url
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.scheme.lower() not in ("http", "https"):
+                self._redirect_with_flash(back_hl, err="Feed URL must start with http:// or https://.")
+                return
+            if not name:
+                name = (parsed.hostname or "News").replace("www.", "")
+            name = name[:40]
+            try:
+                api_port = int(self.server.cfg.get_all().get("oscar", {}).get("api_port", 8085) or 8085)
+                validate_outbound_fetch_target(url, blocked_ports=(api_port,))
+            except ValueError as exc:
+                self._redirect_with_flash(back_hl, err=f"Blocked unsafe feed URL: {exc}")
+                return
+            feeds = list(self.server.cfg.get_all().get("portal", {}).get("rss_feeds") or [])
+            if any((f.get("url") or "").strip().lower() == url.lower() for f in feeds):
+                self._redirect_with_flash(back_hl, err="That RSS feed URL is already listed.")
+                return
+            if len(feeds) >= 12:
+                self._redirect_with_flash(back_hl, err="Maximum 12 RSS feeds allowed. Remove one first.")
+                return
+            feeds.append({"name": name, "url": url})
+            self.server.cfg.update_section("portal", {"rss_feeds": feeds})
+            self.server.portal_cache.get_news(force=True)
+            self._redirect_with_flash(back_hl, msg=f"Added RSS feed '{name}'.")
+            return
+
+        if raw_path == "/admin/settings/delete-rss-feed":
+            back_hl = back_settings + "#headlines"
+            try:
+                idx = int(form.get("index", "-1"))
+            except ValueError:
+                idx = -1
+            feeds = list(self.server.cfg.get_all().get("portal", {}).get("rss_feeds") or [])
+            if 0 <= idx < len(feeds):
+                removed = feeds.pop(idx)
+                self.server.cfg.update_section("portal", {"rss_feeds": feeds})
+                self.server.portal_cache.invalidate_news()
+                if feeds:
+                    self.server.portal_cache.get_news(force=True)
+                self._redirect_with_flash(back_hl, msg=f"Removed RSS feed '{removed.get('name', '')}'.")
+            else:
+                self._redirect_with_flash(back_hl, err="RSS feed not found.")
+            return
+
+        if raw_path == "/admin/settings/move-rss-feed":
+            back_hl = back_settings + "#headlines"
+            try:
+                idx = int(form.get("index", "-1"))
+            except ValueError:
+                idx = -1
+            direction = (form.get("dir") or "").strip().lower()
+            feeds = list(self.server.cfg.get_all().get("portal", {}).get("rss_feeds") or [])
+            swap_with = idx - 1 if direction == "up" else (idx + 1 if direction == "down" else -1)
+            if 0 <= idx < len(feeds) and 0 <= swap_with < len(feeds):
+                feeds[idx], feeds[swap_with] = feeds[swap_with], feeds[idx]
+                self.server.cfg.update_section("portal", {"rss_feeds": feeds})
+                self.server.portal_cache.get_news(force=True)
+                self._redirect_with_flash(back_hl, msg="Updated RSS feed priority order.")
+            else:
+                self._redirect_with_flash(back_hl, err="Cannot move feed further.")
+            return
+
+        if raw_path == "/admin/settings/refresh-news":
+            back_hl = back_settings + "#headlines"
+            items = self.server.portal_cache.get_news(force=True)
+            feeds = self.server.cfg.get_all().get("portal", {}).get("rss_feeds") or []
+            self._redirect_with_flash(back_hl, msg=f"Refreshed {len(items)} headline(s) from {len(feeds)} feed(s).")
+            return
+
+        if raw_path == "/admin/settings/reset-rss-feeds":
+            back_hl = back_settings + "#headlines"
+            self.server.cfg.update_section("portal", {"rss_feeds": list(DEFAULT_RSS_FEEDS)})
+            self.server.portal_cache.get_news(force=True)
+            self._redirect_with_flash(back_hl, msg="Restored default RSS news feeds.")
             return
 
         if raw_path == "/admin/settings/add-bookmark":
@@ -1059,6 +2155,9 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             if "://" not in url:
                 url = "http://" + url
+            if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+                self._redirect_with_flash(back_settings, err="Bookmark URL must start with http:// or https://.")
+                return
             bms = list(self.server.cfg.get_all().get("portal", {}).get("bookmarks") or [])
             bms.append({"category": cat, "title": title, "url": url})
             self.server.cfg.update_section("portal", {"bookmarks": bms})
@@ -1081,22 +2180,44 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if raw_path == "/admin/settings/save-hub":
             try:
-                port = int(form.get("port") or 80)
-            except ValueError:
-                self._redirect_with_flash(back_settings, err="Hub port must be a valid number.")
+                port = _valid_port(form.get("port"), 80)
+                upload_dir = validate_custom_upload_dir(form.get("upload_dir") or "", self.server.cfg)
+            except ValueError as exc:
+                self._redirect_with_flash(back_settings, err=str(exc))
                 return
             updates = {
                 "port": port,
-                "upload_dir": (form.get("upload_dir") or "").strip(),
-                "admin_password": (form.get("admin_password") or "").strip(),
+                "upload_dir": upload_dir,
+                "lan_only": form.get("lan_only") == "1",
             }
             self.server.cfg.update_section("hub", updates)
             self._redirect_with_flash(back_settings, msg="Saved RetroHub 98 core settings.")
             return
 
+        if raw_path == "/admin/settings/change-password":
+            new_pw = (form.get("new_password") or "").strip()
+            confirm_pw = (form.get("confirm_password") or "").strip()
+            if len(new_pw) < 4:
+                self._redirect_with_flash(back_settings, err="New password must be at least 4 characters.")
+                return
+            if new_pw != confirm_pw:
+                self._redirect_with_flash(back_settings, err="New passwords do not match.")
+                return
+            self.server.cfg.update_section("hub", {"admin_password": new_pw})
+            self.server.revoke_other_admin_sessions(keep_token=self._get_admin_cookie())
+            self._redirect_with_flash(back_settings, msg="Admin password updated.")
+            return
+
         if raw_path == "/admin/settings/save-updater":
+            murl = (form.get("manifest_url") or "").strip()
+            if murl:
+                try:
+                    murl = validate_update_url(murl)
+                except ValueError as exc:
+                    self._redirect_with_flash(back_settings + "#updates", err=str(exc))
+                    return
             updates = {
-                "manifest_url": (form.get("manifest_url") or "").strip(),
+                "manifest_url": murl,
                 "auto_check": form.get("auto_check") == "1",
             }
             self.server.cfg.update_section("updater", updates)
@@ -1120,6 +2241,65 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_redirect("/admin/update/status")
             else:
                 self._redirect_with_flash(back_settings + "#updates", err=text)
+            return
+
+        if raw_path == "/admin/packs/install":
+            # Support single-row Cancel/Remove/Download buttons (no nested forms!) AND multi-checkbox selection
+            for k in form.keys():
+                if k.startswith("cancel_"):
+                    pid = k[len("cancel_"):]
+                    ok, text = self.server.packs.cancel_pack(pid)
+                    self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+                    return
+                if k.startswith("remove_"):
+                    pid = k[len("remove_"):]
+                    ok, text = self.server.packs.remove_pack(pid)
+                    self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+                    return
+                if k.startswith("install_"):
+                    pid = k[len("install_"):]
+                    ok, text = self.server.packs.start_install_packs([pid])
+                    self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+                    return
+
+            pack_ids = [v.strip() for v in (raw_form.get("pack_ids") or []) if v.strip()]
+            single_id = (form.get("pack_id") or "").strip()
+            if single_id and single_id not in pack_ids:
+                pack_ids.append(single_id)
+            if not pack_ids:
+                self._redirect_with_flash(back_settings + "#packs", err="Select at least one Essentials Pack to download.")
+                return
+            ok, text = self.server.packs.start_install_packs(pack_ids)
+            self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/packs/cancel":
+            if form.get("all") == "1":
+                ok, text = self.server.packs.cancel_all()
+            else:
+                ok, text = self.server.packs.cancel_pack((form.get("pack_id") or "").strip())
+            self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/packs/clear":
+            self.server.packs.clear_notifications()
+            self._send_redirect(back_settings + "#packs")
+            return
+
+        if raw_path == "/admin/packs/remove":
+            pid = (form.get("pack_id") or "").strip()
+            ok, text = self.server.packs.remove_pack(pid)
+            self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
+            return
+
+        if raw_path == "/admin/crash-report/clear":
+            self.server.services.clear_crash_reports()
+            self._redirect_with_flash(back_settings, msg="Cleared diagnostic crash reports.")
+            return
+
+        if raw_path == "/admin/packs/refresh":
+            ok, text = self.server.packs.refresh_manifest()
+            self._redirect_with_flash(back_settings + "#packs", msg=text if ok else None, err=None if ok else text)
             return
 
         self._send_error_page(404, "Not Found", "Unknown admin action.")

@@ -3,14 +3,19 @@
 import collections
 import ctypes
 import os
+import platform
+import re
 import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 
+from . import APP_NAME, __version__
 from .adblock import AdBlockProxyService
 from .config import format_hub_url, get_primary_lan_ip
 from .ntp import LocalNTPService
+from .updater import detect_browservice_info
 
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -104,6 +109,10 @@ class ManagedService:
         self._started_at = None
         self._last_error = ""
         self._logs = collections.deque(maxlen=max_logs)
+        self._desired_running = False
+        self._consecutive_crashes = 0
+        self._watchdog_paused = False
+        self._crash_report_name = ""
 
     def _append_log(self, line):
         ts = time.strftime("%H:%M:%S")
@@ -141,6 +150,9 @@ class ManagedService:
                 "uptime_seconds": uptime,
                 "exit_code": exit_code,
                 "last_error": self._last_error,
+                "consecutive_crashes": self._consecutive_crashes,
+                "watchdog_paused": self._watchdog_paused,
+                "crash_report_name": self._crash_report_name,
             }
 
     def get_logs(self, limit=80):
@@ -148,17 +160,23 @@ class ManagedService:
             items = list(self._logs)
             return items[-limit:]
 
-    def _launch(self, cmd, cwd=None, env=None):
+    def _launch(self, cmd, cwd=None, env=None, reset_crashes=True):
         with self._lock:
             if self.is_running():
                 return True, f"{self.name} is already running."
 
+            if reset_crashes:
+                self._consecutive_crashes = 0
+                self._watchdog_paused = False
+
             exe = cmd[0]
             if not os.path.isfile(exe):
+                self._desired_running = False
                 self._last_error = f"Binary not found: {exe}"
                 self._append_log(f"ERROR: {self._last_error}")
                 return False, self._last_error
 
+            self._desired_running = True
             self._last_error = ""
             self._append_log(f"Starting: {' '.join(cmd)}")
             try:
@@ -188,6 +206,8 @@ class ManagedService:
 
     def stop(self):
         with self._lock:
+            self._desired_running = False
+            self._watchdog_paused = False
             if self._proc is None:
                 return True, f"{self.name} is not running."
             proc = self._proc
@@ -218,7 +238,7 @@ class BrowserviceService(ManagedService):
         self.cfg = config_store
         self.adblock = adblock_service
 
-    def start(self):
+    def start(self, reset_crashes=True):
         all_cfg = self.cfg.get_all()
         data = all_cfg["browservice"]
         acfg = all_cfg.get("adblock", {})
@@ -255,7 +275,7 @@ class BrowserviceService(ManagedService):
             ab_port = int(acfg.get("port", 8086))
             cmd.append(f"--chromium-args=proxy-server=http://127.0.0.1:{ab_port}")
 
-        return self._launch(cmd, cwd=os.path.dirname(exe))
+        return self._launch(cmd, cwd=os.path.dirname(exe), reset_crashes=reset_crashes)
 
     def restart(self):
         self.stop()
@@ -268,7 +288,7 @@ class OscarService(ManagedService):
         super().__init__("Open OSCAR Server")
         self.cfg = config_store
 
-    def start(self):
+    def start(self, reset_crashes=True):
         data = self.cfg.get_all()["oscar"]
         exe = self.cfg.get_oscar_exe()
         oscar_dir = self.cfg.get_oscar_data_dir()
@@ -322,7 +342,7 @@ class OscarService(ManagedService):
         full_env = os.environ.copy()
         full_env.update(env_vars)
 
-        return self._launch([exe, "-config", env_file_path], cwd=oscar_dir, env=full_env)
+        return self._launch([exe, "-config", env_file_path], cwd=oscar_dir, env=full_env, reset_crashes=reset_crashes)
 
     def restart(self):
         self.stop()
@@ -331,7 +351,11 @@ class OscarService(ManagedService):
 
 
 class ServiceManager:
-    """Coordinates AdBlock Proxy, NTP Server, Browservice, and Open OSCAR Server lifecycles."""
+    """Coordinates AdBlock Proxy, NTP Server, Browservice, Open OSCAR Server, and self-healing watchdog."""
+
+    WATCHDOG_POLL_SEC = 5.0
+    STABLE_RESET_SEC = 45.0
+    MAX_CONSECUTIVE_CRASHES = 3
 
     def __init__(self, config_store):
         self.cfg = config_store
@@ -339,6 +363,11 @@ class ServiceManager:
         self.ntp = LocalNTPService(config_store)
         self.browservice = BrowserviceService(config_store, adblock_service=self.adblock)
         self.oscar = OscarService(config_store)
+        self._stop_evt = threading.Event()
+        self._watchdog_thread = None
+
+    def crash_reports_dir(self):
+        return os.path.join(self.cfg.state_dir, "crash_reports")
 
     def start_enabled(self):
         cfg = self.cfg.get_all()
@@ -352,7 +381,168 @@ class ServiceManager:
         if cfg["browservice"].get("enabled") and cfg["browservice"].get("auto_start"):
             self.browservice.start()
 
+    def start_watchdog(self):
+        if self._watchdog_thread is not None and self._watchdog_thread.is_alive():
+            return
+        self._stop_evt.clear()
+        self._watchdog_thread = threading.Thread(
+            target=self._watchdog_loop,
+            daemon=True,
+            name="retrohub-watchdog",
+        )
+        self._watchdog_thread.start()
+
+    def _check_service_once(self, svc):
+        """Inspect one ManagedService; auto-restart on unexpected exit or pause + write crash report on 3rd crash."""
+        with svc._lock:
+            if not svc._desired_running or svc._watchdog_paused:
+                return
+            if svc.is_running():
+                if svc._consecutive_crashes > 0 and svc._started_at and (time.time() - svc._started_at) >= self.STABLE_RESET_SEC:
+                    svc._consecutive_crashes = 0
+                    svc._append_log("WATCHDOG: Service stable for 45s; reset consecutive crash counter.")
+                return
+            exit_code = svc._proc.returncode if svc._proc is not None else None
+            svc._consecutive_crashes += 1
+            crash_num = svc._consecutive_crashes
+            svc._append_log(
+                f"WATCHDOG: {svc.name} exited unexpectedly (exit code {exit_code}, crash {crash_num}/{self.MAX_CONSECUTIVE_CRASHES})."
+            )
+            if crash_num >= self.MAX_CONSECUTIVE_CRASHES:
+                svc._watchdog_paused = True
+                rname = self._write_crash_report(svc, exit_code)
+                svc._crash_report_name = rname
+                svc._last_error = (
+                    f"Crashed {crash_num} times in a row (exit code {exit_code}). "
+                    f"Auto-restart paused; diagnostic report '{rname}' saved."
+                )
+                return
+
+        # Backoff before auto-restart outside the lock
+        delay = min(10.0, 2.0 * crash_num)
+        if self._stop_evt.wait(delay):
+            return
+        with svc._lock:
+            if not svc._desired_running or svc._watchdog_paused or self._stop_evt.is_set():
+                return
+        svc.start(reset_crashes=False)
+
+    def _watchdog_loop(self):
+        while not self._stop_evt.wait(self.WATCHDOG_POLL_SEC):
+            for svc in (self.browservice, self.oscar):
+                if self._stop_evt.is_set():
+                    return
+                try:
+                    self._check_service_once(svc)
+                except Exception:
+                    pass
+
+    def _write_crash_report(self, svc, exit_code):
+        """Write a sanitized plain-text diagnostic report ready to upload to GitHub Issues."""
+        rdir = self.crash_reports_dir()
+        os.makedirs(rdir, exist_ok=True)
+        slug = re.sub(r"[^a-z0-9]+", "-", svc.name.lower()).strip("-") or "service"
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        fname = f"retrohub98-crash-{slug}-{ts}.txt"
+        fpath = os.path.join(rdir, fname)
+
+        cfg = self.cfg.get_all()
+        bv_cfg = cfg.get("browservice", {})
+        os_cfg = cfg.get("oscar", {})
+        ab_cfg = cfg.get("adblock", {})
+        bv_info = detect_browservice_info(self.cfg.get_browservice_exe())
+        utc_now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        lines = [
+            "======================================================================",
+            f"  {APP_NAME} v{__version__} — Service Crash Diagnostic Report",
+            "  Please attach this file to a GitHub Issue:",
+            "  https://github.com/houseofbugs/RetroHub98/issues/new",
+            "======================================================================",
+            "",
+            f"Timestamp (UTC)      : {utc_now}",
+            f"Crashed Service      : {svc.name}",
+            f"Last Exit Code       : {exit_code}",
+            f"Consecutive Crashes  : {svc._consecutive_crashes}",
+            f"OS / Platform        : {platform.platform()}",
+            f"Architecture         : {platform.machine()}",
+            f"Python Version       : {sys.version.splitlines()[0]}",
+            f"Frozen EXE           : {getattr(sys, 'frozen', False)}",
+            "",
+            "--- Bundled Browservice / CEF ---",
+            f"Installed            : {bv_info.get('installed')}",
+            f"Browservice Version  : {bv_info.get('browservice_version')}",
+            f"CEF Version          : {bv_info.get('cef_version')}",
+            f"Chromium Version     : {bv_info.get('chromium_version')}",
+            "",
+            "--- Sanitized Configuration (No Passwords or Private Files) ---",
+            f"Hub Port / LAN Only  : {self.cfg.active_hub_port} / lan_only={cfg.get('hub', {}).get('lan_only', True)}",
+            f"Browservice          : enabled={bv_cfg.get('enabled')} port={bv_cfg.get('port')} quality={bv_cfg.get('default_quality')} zoom={bv_cfg.get('initial_zoom')} limit={bv_cfg.get('window_limit')}",
+            f"AdBlock Proxy        : enabled={ab_cfg.get('enabled')} port={ab_cfg.get('port')} expose_lan={ab_cfg.get('expose_lan')}",
+            f"Open OSCAR Server    : enabled={os_cfg.get('enabled')} oscar_port={os_cfg.get('oscar_port')} toc_port={os_cfg.get('toc_port')} api_port={os_cfg.get('api_port')} icq={os_cfg.get('icq_legacy_enabled')}:{os_cfg.get('icq_legacy_port')}",
+            "",
+            f"--- Last 120 Log Lines ({svc.name}) ---",
+        ]
+        log_lines = svc.get_logs(120) or ["(No log output captured)"]
+        lines.extend(log_lines)
+        lines.append("")
+
+        try:
+            with open(fpath, "w", encoding="utf-8") as f:
+                f.write("\r\n".join(lines))
+        except OSError:
+            pass
+
+        # Keep at most 15 most recent crash reports
+        try:
+            all_rep = sorted(
+                (fn for fn in os.listdir(rdir) if fn.endswith(".txt")),
+                key=lambda fn: os.path.getmtime(os.path.join(rdir, fn)),
+                reverse=True,
+            )
+            for old in all_rep[15:]:
+                try:
+                    os.remove(os.path.join(rdir, old))
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+        return fname
+
+    def list_crash_reports(self):
+        rdir = self.crash_reports_dir()
+        if not os.path.isdir(rdir):
+            return []
+        out = []
+        try:
+            for entry in os.scandir(rdir):
+                if entry.is_file() and entry.name.endswith(".txt"):
+                    try:
+                        st = entry.stat()
+                        out.append({"name": entry.name, "size": st.st_size, "mtime": st.st_mtime})
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        out.sort(key=lambda x: x["mtime"], reverse=True)
+        return out[:10]
+
+    def clear_crash_reports(self):
+        rdir = self.crash_reports_dir()
+        if os.path.isdir(rdir):
+            for entry in os.scandir(rdir):
+                if entry.is_file() and entry.name.endswith(".txt"):
+                    try:
+                        os.remove(entry.path)
+                    except OSError:
+                        pass
+        for svc in (self.browservice, self.oscar):
+            with svc._lock:
+                svc._crash_report_name = ""
+
     def stop_all(self):
+        self._stop_evt.set()
         self.browservice.stop()
         self.oscar.stop()
         self.adblock.stop()

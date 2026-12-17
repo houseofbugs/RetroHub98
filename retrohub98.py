@@ -152,8 +152,10 @@ def main():
         except Exception:
             pass
 
-    # Start AdBlock Proxy, NTP, Open OSCAR, Browservice, and Background Update Checker
+    # Start AdBlock Proxy, NTP, Open OSCAR, Browservice, Watchdog, Portal Warmup, and Background Update Checker
     services.start_enabled()
+    services.start_watchdog()
+    httpd.portal_cache.start_background_warmup()
     updater.start_background_checker()
 
     http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
