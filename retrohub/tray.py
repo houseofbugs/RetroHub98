@@ -28,6 +28,9 @@ def run_tray(config_store, service_manager, hub_port, on_quit, updater=None):
     lan_ip = get_primary_lan_ip()
     hub_local = format_hub_url("127.0.0.1", hub_port)
     hub_lan = format_hub_url(lan_ip, hub_port)
+    games_url = hub_local.rstrip("/") + "/games"
+    wallpapers_url = hub_local.rstrip("/") + "/wallpapers"
+    vault_url = hub_local.rstrip("/") + "/vault"
     aim_url = hub_local.rstrip("/") + "/admin/aim"
     settings_url = hub_local.rstrip("/") + "/admin/settings"
     clip_url = hub_local.rstrip("/") + "/clip"
@@ -91,6 +94,9 @@ def run_tray(config_store, service_manager, hub_port, on_quit, updater=None):
         pystray.MenuItem(f"{APP_NAME} v{__version__} ({hub_lan})", None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Open RetroHub 98 Start Page", open_url(hub_local), default=True),
+        pystray.MenuItem("Open Retro Game Library", open_url(games_url)),
+        pystray.MenuItem("Open Wallpaper Gallery", open_url(wallpapers_url)),
+        pystray.MenuItem("Open CD-Key Vault", open_url(vault_url)),
         pystray.MenuItem("Open RetroClip (Clipboard)", open_url(clip_url)),
         pystray.MenuItem("Open AIM Admin Console", open_url(aim_url)),
         pystray.MenuItem("Open Hub Settings", open_url(settings_url)),

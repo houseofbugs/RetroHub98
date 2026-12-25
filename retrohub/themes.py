@@ -325,7 +325,17 @@ _COMMON_LAYOUT_CSS = """
 .left-panel { width: 100%; box-sizing: border-box; }
 .card-title { width: 100%; box-sizing: border-box; }
 .left-card-title { width: 100%; box-sizing: border-box; }
+.section-hdr, .section-hdr-danger, .notice-warn { width: 100%; box-sizing: border-box; }
 .notice-ok, .notice-err { width: 100%; box-sizing: border-box; }
+.banner-plate {
+    display: inline-block;
+    background-color: #C0C0C0;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #404040;
+    border-bottom: 2px solid #404040;
+    padding: 1px;
+}
 .reader-body {
     background-color: #FFFFFF;
     color: #000000;
@@ -351,6 +361,13 @@ def _build_theme_css(spec):
     ch_img = f"background-image: url('/assets/{spec['card_bg_asset']}'); background-repeat: repeat-x;" if spec.get("card_bg_asset") else ""
     left_panel_css = spec.get("left_panel_css") or spec["group_panel_css"]
     left_title_css = spec.get("left_title_css") or f"background-color: {spec['card_bg']}; color: {spec['card_fg']}; font-weight: bold; padding: 3px 6px; font-size: 11px; {spec.get('card_extra', '')}"
+    subnav_link = spec.get("subnav_link", spec["link"])
+    subnav_muted = spec.get("subnav_muted", spec["muted"])
+    panel_link = spec.get("panel_link", spec["link"])
+    panel_muted = spec.get("panel_muted", spec["muted"])
+    warn_bg = spec.get("warn_bg", spec.get("ok_bg", "#FFFACD"))
+    warn_border = spec.get("warn_border", spec.get("ok_border", "#808000"))
+    warn_fg = spec.get("warn_fg", spec.get("ok_fg", "#000000"))
     return (
         _COMMON_LAYOUT_CSS
         + f"""
@@ -411,12 +428,15 @@ a:hover {{
     font-size: 10px;
 }}
 .sub-navbar a {{
-    color: {spec['link']};
+    color: {subnav_link};
     text-decoration: none;
 }}
 .sub-navbar a:hover {{
     color: {spec['link_hover']};
     text-decoration: underline;
+}}
+.sub-navbar .muted-text {{
+    color: {subnav_muted};
 }}
 .sub-navbar-active {{
     background-color: {spec['nav_act_bg']};
@@ -573,6 +593,31 @@ a:hover {{
 .left-card-title {{
     {left_title_css}
 }}
+.section-hdr {{
+    background-color: {spec['card_bg']};
+    {ch_img}
+    color: {spec['card_fg']};
+    font-weight: bold;
+    padding: 3px 6px;
+    font-size: 11px;
+    {spec.get('card_extra', '')}
+}}
+.section-hdr-danger {{
+    background-color: #800000;
+    color: #FFFFFF;
+    font-weight: bold;
+    padding: 3px 6px;
+    font-size: 11px;
+}}
+.group-panel a, .left-panel a {{ color: {panel_link}; }}
+.group-panel .sunken a, .left-panel .sunken a {{ color: {spec['link']}; }}
+.group-panel a.btn98, .left-panel a.btn98, .group-panel a.btn98-sm, .left-panel a.btn98-sm {{ color: {spec['btn_fg']}; }}
+.group-panel a.btn98-primary, .left-panel a.btn98-primary {{ color: {spec['pbtn_fg']}; }}
+.group-panel a.btn98-active, .left-panel a.btn98-active {{ color: {spec['nav_act_fg']}; }}
+.group-panel a.btn98-danger, .left-panel a.btn98-danger {{ color: {spec['dbtn_fg']}; }}
+.group-panel a.mini-tag, .left-panel a.mini-tag {{ color: {spec['tag_fg']}; }}
+.group-panel .muted-text, .left-panel .muted-text {{ color: {panel_muted}; }}
+.group-panel .sunken .muted-text, .left-panel .sunken .muted-text {{ color: {spec['muted']}; }}
 .cat-subhdr {{
     background-color: {spec['subhdr_bg']};
     color: {spec['subhdr_fg']};
@@ -604,6 +649,12 @@ a:hover {{
     padding: 5px 8px;
     color: {spec.get('err_fg', '#800000')};
     font-weight: bold;
+}}
+.notice-warn {{
+    background-color: {warn_bg};
+    border: 1px solid {warn_border};
+    padding: 5px 8px;
+    color: {warn_fg};
 }}
 .input98 {{
     background-color: {spec['input_bg']};
@@ -721,11 +772,11 @@ _THEME_SPECS = [
         "inner_bg": "#FFFFFF", "inner_border": "border: 0px;", "inner_pad": "0px",
         "title_bg": "#003399", "title_fg": "#FFFFFF", "title_pad": "5px 8px",
         "toolbar_bg": "#F2F5FA", "toolbar_border": "border-bottom: 1px solid #CCCCCC;",
-        "navbar_bg": "#6699CC", "navbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 2px solid #003399;",
-        "nav_bg": "#6699CC", "nav_fg": "#FFFFFF", "nav_hover": "#FFFFCC", "nav_border": "border: 1px solid #6699CC;",
+        "navbar_bg": "#4A7FB8", "navbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 2px solid #003399;",
+        "nav_bg": "#4A7FB8", "nav_fg": "#FFFFFF", "nav_hover": "#FFFFCC", "nav_border": "border: 1px solid #4A7FB8;",
         "nav_act_bg": "#FFFFFF", "nav_act_fg": "#003399", "nav_act_border": "border: 1px solid #003399;",
         "btn_bg": "#E5EEF9", "btn_fg": "#003399", "btn_border": "border: 1px solid #6699CC;",
-        "pbtn_bg": "#FF6600", "pbtn_fg": "#FFFFFF", "pbtn_border": "border: 1px solid #CC4400;",
+        "pbtn_bg": "#CC4400", "pbtn_fg": "#FFFFFF", "pbtn_border": "border: 1px solid #993300;",
         "dbtn_bg": "#FFE4E1", "dbtn_fg": "#CC0000", "dbtn_border": "border: 1px solid #CC0000;",
         "sunken_bg": "#FFFFFF", "sunken_fg": "#000000", "sunken_border": "border: 1px solid #D5E8FB;",
         "colhdr_bg": "#B1D0F0", "colhdr_fg": "#003399", "colhdr_border": "border-bottom: 1px solid #6699CC;",
@@ -733,7 +784,7 @@ _THEME_SPECS = [
         "panel_bg": "#FFFFFF", "panel_fg": "#000000", "group_panel_css": "border: 1px solid #FF9933; padding: 4px 6px;",
         "left_panel_bg": "#FFFFFF", "left_panel_css": "border: 2px solid #6699CC; padding: 4px 6px;",
         "left_title_css": "background-color: #6699CC; color: #FFFFFF; font-weight: bold; padding: 3px 6px; font-size: 11px;",
-        "card_bg": "#FFCC99", "card_fg": "#FF6600", "card_extra": "border-bottom: 1px solid #FF9933;",
+        "card_bg": "#FFCC99", "card_fg": "#B33600", "card_extra": "border-bottom: 1px solid #FF9933;",
         "subhdr_bg": "#D5E8FB", "subhdr_fg": "#003399", "subhdr_border": "#B1D0F0",
         "status_bg": "#F2F2F2", "status_fg": "#333333", "status_border": "border-top: 1px solid #CCCCCC;",
         "input_bg": "#FFFFFF", "input_fg": "#000000", "input_border": "border: 1px solid #6699CC;",
@@ -768,6 +819,7 @@ _THEME_SPECS = [
         "input_bg": "#000022", "input_fg": "#00FF00", "input_border": "border: 1px solid #00FFFF;",
         "log_bg": "#000000", "log_fg": "#00FF00",
         "ok_bg": "#003300", "ok_border": "#00FF00", "ok_fg": "#FFFF00",
+        "warn_bg": "#2B2200", "warn_border": "#FFFF00", "warn_fg": "#FFFF99",
         "err_bg": "#330000", "err_border": "#FF4444", "err_fg": "#FFFF00",
         "badge_on": "#00FF00", "badge_off": "#FF5555", "accent": "#00FF00", "muted": "#CCCCFF", "prog_fill": "#660099", "prog_fg": "#FFFF00",
         "tag_bg": "#660099", "tag_border": "#00FFFF", "tag_fg": "#FFFF00",
@@ -828,6 +880,7 @@ _THEME_SPECS = [
         "input_bg": "#000000", "input_fg": "#00FF00", "input_border": "border: 1px solid #00AA00;",
         "log_bg": "#000000", "log_fg": "#00FF00",
         "ok_bg": "#002200", "ok_border": "#00FF00", "ok_fg": "#00FF00",
+        "warn_bg": "#002200", "warn_border": "#FFFF00", "warn_fg": "#FFFF00",
         "err_bg": "#220000", "err_border": "#FF5555", "err_fg": "#FF5555",
         "badge_on": "#00FF00", "badge_off": "#FF5555", "accent": "#FFFF00", "muted": "#00AA00", "prog_fill": "#00AA00", "prog_fg": "#000000",
         "tag_bg": "#002200", "tag_border": "#00FF00", "tag_fg": "#FFFF00",
@@ -838,7 +891,9 @@ _THEME_SPECS = [
         "short": "Hot Dog",
         "font": '"MS Sans Serif", Arial, Helvetica, sans-serif',
         "body_bg": "#FFFF00", "body_fg": "#000000",
-        "link": "#CC0000", "link_hover": "#000000", "vlink": "#800000", "link_dec": "underline",
+        "link": "#990000", "link_hover": "#000000", "vlink": "#800000", "link_dec": "underline",
+        "panel_link": "#FFFF00", "panel_muted": "#FFFFCC",
+        "subnav_link": "#FFFF00", "subnav_muted": "#CCCCCC",
         "outer_bg": "#FF0000", "outer_border": "border: 3px solid #000000;",
         "inner_bg": "#FF0000", "inner_border": "border: 0px;", "inner_pad": "2px",
         "title_bg": "#000000", "title_fg": "#FFFFFF", "title_pad": "3px 6px",
@@ -888,6 +943,7 @@ _THEME_SPECS = [
         "input_bg": "#000000", "input_fg": "#FF88DD", "input_border": "border: 1px solid #FF1493;",
         "log_bg": "#000000", "log_fg": "#FF66CC",
         "ok_bg": "#1F0028", "ok_border": "#FF1493", "ok_fg": "#00FFFF",
+        "warn_bg": "#260020", "warn_border": "#FF66CC", "warn_fg": "#FFFF99",
         "err_bg": "#330011", "err_border": "#FF4466", "err_fg": "#FF99AA",
         "badge_on": "#00FF99", "badge_off": "#FF4466", "accent": "#FF1493", "muted": "#BB88AA", "prog_fill": "#FF1493", "prog_fg": "#000000",
         "tag_bg": "#2D0024", "tag_border": "#FF1493", "tag_fg": "#00FFFF",
@@ -919,6 +975,7 @@ _THEME_SPECS = [
         "input_bg": "#03060C", "input_fg": "#00FFFF", "input_border": "border: 1px solid #4488CC;",
         "log_bg": "#000000", "log_fg": "#00FFFF",
         "ok_bg": "#061E2E", "ok_border": "#00CCFF", "ok_fg": "#FFFF66",
+        "warn_bg": "#0C1F33", "warn_border": "#FFFF66", "warn_fg": "#FFFF66",
         "err_bg": "#2A0812", "err_border": "#FF6688", "err_fg": "#FF99AA",
         "badge_on": "#00FF99", "badge_off": "#FF6688", "accent": "#00FFFF", "muted": "#77AADD", "prog_fill": "#00CCFF", "prog_fg": "#000000",
         "tag_bg": "#0D2240", "tag_border": "#00CCFF", "tag_fg": "#FFFF66",
@@ -932,19 +989,19 @@ _THEME_SPECS = [
         "link": "#B8007A", "link_hover": "#007799", "vlink": "#6B4C9A",
         "outer_bg": "#E8D8F8", "outer_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #6B4C9A; border-bottom: 2px solid #6B4C9A;",
         "inner_bg": "#E8D8F8", "inner_border": "border-top: 1px solid #FFFFFF; border-left: 1px solid #FFFFFF; border-right: 1px solid #9B7BC8; border-bottom: 1px solid #9B7BC8;",
-        "title_bg": "#FF71CE", "title_fg": "#FFFFFF", "title_pad": "3px 6px", "title_extra": "letter-spacing: 1px;",
+        "title_bg": "#FF71CE", "title_fg": "#2A0A4A", "title_pad": "3px 6px", "title_extra": "letter-spacing: 1px;",
         "toolbar_bg": "#E8D8F8", "toolbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 1px solid #9B7BC8;",
         "navbar_bg": "#E8D8F8", "navbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 1px solid #9B7BC8;",
         "nav_bg": "#D8C8F0", "nav_fg": "#3B1866", "nav_hover": "#B8007A", "nav_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #7E5CB0; border-bottom: 2px solid #7E5CB0;",
         "nav_act_bg": "#01CDFE", "nav_act_fg": "#2A0A4A", "nav_act_border": "border-top: 2px solid #6B4C9A; border-left: 2px solid #6B4C9A; border-right: 2px solid #FFFFFF; border-bottom: 2px solid #FFFFFF;",
         "btn_bg": "#D8C8F0", "btn_fg": "#2A1248", "btn_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #7E5CB0; border-bottom: 2px solid #7E5CB0;",
         "pbtn_bg": "#05FFA1", "pbtn_fg": "#1E0A38", "pbtn_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #009966; border-bottom: 2px solid #009966;",
-        "dbtn_bg": "#FF71CE", "dbtn_fg": "#FFFFFF", "dbtn_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #992266; border-bottom: 2px solid #992266;",
+        "dbtn_bg": "#FF71CE", "dbtn_fg": "#2A0A4A", "dbtn_border": "border-top: 2px solid #FFFFFF; border-left: 2px solid #FFFFFF; border-right: 2px solid #992266; border-bottom: 2px solid #992266;",
         "sunken_bg": "#FFF8FC", "sunken_fg": "#2A1248", "sunken_border": "border-top: 2px solid #9B7BC8; border-left: 2px solid #9B7BC8; border-right: 2px solid #FFFFFF; border-bottom: 2px solid #FFFFFF;",
         "colhdr_bg": "#D8C8F0", "colhdr_fg": "#2A1248", "colhdr_border": "border-top: 1px solid #FFFFFF; border-left: 1px solid #FFFFFF; border-right: 1px solid #9B7BC8; border-bottom: 1px solid #9B7BC8;",
         "row_a": "#FFF8FC", "row_b": "#F3ECFF", "cell_border": "#E5D6FA",
         "panel_bg": "#EFE4FC", "panel_fg": "#2A1248", "group_panel_css": "border-top: 2px solid #9B7BC8; border-left: 2px solid #9B7BC8; border-right: 2px solid #FFFFFF; border-bottom: 2px solid #FFFFFF; padding: 5px 6px;",
-        "card_bg": "#B967FF", "card_fg": "#FFFFFF",
+        "card_bg": "#9A3EE8", "card_fg": "#FFFFFF",
         "subhdr_bg": "#D8F8FF", "subhdr_fg": "#4A2078", "subhdr_border": "#9B7BC8",
         "status_bg": "#E8D8F8", "status_fg": "#3B1866", "status_border": "border: 1px solid #9B7BC8;",
         "input_bg": "#FFFFFF", "input_fg": "#2A1248", "input_border": "border-top: 2px solid #9B7BC8; border-left: 2px solid #9B7BC8; border-right: 1px solid #FFFFFF; border-bottom: 1px solid #FFFFFF;",
@@ -965,9 +1022,9 @@ _THEME_SPECS = [
         "toolbar_bg": "#DDDDDD", "toolbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 1px solid #999999;",
         "navbar_bg": "#DDDDDD", "navbar_border": "border-top: 1px solid #FFFFFF; border-bottom: 1px solid #999999;",
         "nav_bg": "#DDDDDD", "nav_fg": "#000000", "nav_hover": "#333399", "nav_border": "border-top: 1px solid #FFFFFF; border-left: 1px solid #FFFFFF; border-right: 1px solid #777777; border-bottom: 1px solid #777777;",
-        "nav_act_bg": "#9999CC", "nav_act_fg": "#FFFFFF", "nav_act_border": "border-top: 1px solid #444466; border-left: 1px solid #444466; border-right: 1px solid #FFFFFF; border-bottom: 1px solid #FFFFFF;",
+        "nav_act_bg": "#5C5C99", "nav_act_fg": "#FFFFFF", "nav_act_border": "border-top: 1px solid #444466; border-left: 1px solid #444466; border-right: 1px solid #FFFFFF; border-bottom: 1px solid #FFFFFF;",
         "btn_bg": "#DDDDDD", "btn_fg": "#000000", "btn_border": "border-top: 1px solid #FFFFFF; border-left: 1px solid #FFFFFF; border-right: 1px solid #555555; border-bottom: 1px solid #555555;",
-        "pbtn_bg": "#9999CC", "pbtn_fg": "#FFFFFF", "pbtn_border": "border: 1px solid #333366;",
+        "pbtn_bg": "#5C5C99", "pbtn_fg": "#FFFFFF", "pbtn_border": "border: 1px solid #333366;",
         "dbtn_bg": "#DDDDDD", "dbtn_fg": "#880000", "dbtn_border": "border: 1px solid #880000;",
         "sunken_bg": "#FFFFFF", "sunken_fg": "#000000", "sunken_border": "border: 1px solid #777777;",
         "colhdr_bg": "#CCCCCC", "colhdr_fg": "#000000", "colhdr_border": "border-right: 1px solid #888888; border-bottom: 1px solid #888888;",

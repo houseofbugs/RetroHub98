@@ -9,6 +9,8 @@ import urllib.request
 
 from PIL import Image
 
+from .config import create_compat_ssl_context, validate_outbound_fetch_target
+
 SKIP_TAGS = {"script", "style", "noscript", "iframe", "svg", "canvas", "object", "embed", "template", "form", "button", "input", "select", "textarea", "nav", "footer", "aside"}
 ALLOWED_TAGS = {"p", "br", "h1", "h2", "h3", "h4", "ul", "ol", "li", "b", "strong", "i", "em", "u", "code", "pre", "blockquote", "hr", "table", "tr", "td", "th", "a", "img", "div", "span"}
 
@@ -136,7 +138,8 @@ def fetch_reader_page(url, show_images=True):
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        validate_outbound_fetch_target(url)
+        with urllib.request.urlopen(req, timeout=12, context=create_compat_ssl_context()) as resp:
             final_url = resp.geturl()
             ctype = (resp.headers.get("Content-Type") or "").lower()
             raw = resp.read(2 * 1024 * 1024)
@@ -168,7 +171,8 @@ def fetch_reader_image(url, max_width=460):
         return None, None
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; RetroHub98-Reader/1.0)"})
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        validate_outbound_fetch_target(url)
+        with urllib.request.urlopen(req, timeout=8, context=create_compat_ssl_context()) as resp:
             raw = resp.read(4 * 1024 * 1024)
         im = Image.open(io.BytesIO(raw))
         if im.mode in ("RGBA", "LA", "P"):
@@ -246,7 +250,7 @@ def search_web_ddg(query):
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=10, context=create_compat_ssl_context()) as r:
             body = r.read(1024 * 1024).decode("utf-8", errors="replace")
         parser = _DDGResultParser()
         parser.feed(body)

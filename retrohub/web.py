@@ -92,6 +92,7 @@ from .templates import (
 from .themes import (
     THEME_ASSETS,
     THEME_CSS_BYTES,
+    THEME_CSS_VER,
     THEMES,
     VisitorCounter,
     normalize_theme_id,
@@ -106,6 +107,10 @@ _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.\-]{1,253}(?::\d{1,5})?$")
 
 def _make_etag(data):
     return '"' + hashlib.md5(data).hexdigest()[:16] + '"'
+
+
+def _format_cookie_expires(epoch_seconds):
+    return email.utils.formatdate(epoch_seconds, usegmt=True)
 
 
 def _inject_csrf_tokens(html_bytes, csrf_token):
@@ -352,7 +357,26 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             200,
             "text/html; charset=utf-8",
             protected,
-            {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+            {
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "Vary": "Cookie",
+            },
+            send_body=send_body,
+        )
+
+    def _send_html(self, page_bytes, status_code=200, send_body=True):
+        self._send_bytes(
+            status_code,
+            "text/html; charset=utf-8",
+            page_bytes,
+            {
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "Vary": "Cookie",
+            },
             send_body=send_body,
         )
 
@@ -365,17 +389,34 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_bytes(302, "text/html; charset=utf-8", body, headers)
 
     def _send_error_page(self, status_code, title, message):
+        active_theme, _, _ = self._get_theme_context()
+        theme = THEMES[active_theme]
+        css_ver = THEME_CSS_VER.get(active_theme, "")
         body = f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
-<html><head><title>{status_code} {html.escape(title)}</title></head>
-<body bgcolor="#008080" text="#000000" style="font-family: 'MS Sans Serif', Arial, sans-serif; font-size: 12px;">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>{status_code} {html.escape(title)} - {APP_NAME}</title>
+<link rel="stylesheet" type="text/css" href="/assets/theme-{active_theme}.css?v={css_ver}">
+</head>
+<body bgcolor="{theme['body_bg']}" text="{theme['body_fg']}" link="{theme['link']}" vlink="{theme['vlink']}">
 <center><br><br>
-<table width="420" cellpadding="0" cellspacing="0" border="2" bgcolor="#C0C0C0">
-<tr><td bgcolor="#000080" style="color: #FFFFFF; font-weight: bold; padding: 3px 6px;">{status_code} - {html.escape(title)}</td></tr>
-<tr><td style="padding: 14px;">{html.escape(message)}<br><br><center><a href="/">[ Back to {APP_NAME} ]</a></center></td></tr>
+<table width="440" cellpadding="0" cellspacing="0" border="0" class="win-outer">
+<tr><td>
+<table width="100%" cellpadding="0" cellspacing="0" border="0" class="win-inner">
+<tr><td class="titlebar">{status_code} - {html.escape(title)}</td></tr>
+<tr><td style="padding: 10px;">
+<div class="sunken" style="padding: 12px;">
+{html.escape(message)}
+</div>
+<br><center><a class="btn98" href="/"><b>Back to {APP_NAME}</b></a></center>
+</td></tr>
+</table>
+</td></tr>
 </table>
 </center>
 </body></html>""".encode("utf-8")
-        self._send_bytes(status_code, "text/html; charset=utf-8", body)
+        self._send_html(body, status_code=status_code)
 
     def _get_admin_password(self):
         return (self.server.cfg.get_all()["hub"].get("admin_password") or "").strip() or "P4ssw0rd"
@@ -621,9 +662,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if not nxt.startswith("/") or nxt.startswith("//"):
                 nxt = "/"
             if req_theme == "default" or req_theme not in THEMES:
-                hdrs = {"Set-Cookie": "retrohub_theme=; Path=/; Max-Age=0; SameSite=Lax"}
+                hdrs = {"Set-Cookie": "retrohub_theme=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; SameSite=Lax"}
             else:
-                hdrs = {"Set-Cookie": f"retrohub_theme={req_theme}; Path=/; Max-Age=31536000; SameSite=Lax"}
+                exp = _format_cookie_expires(time.time() + 31536000)
+                hdrs = {"Set-Cookie": f"retrohub_theme={req_theme}; Path=/; Expires={exp}; Max-Age=31536000; SameSite=Lax"}
             self._send_redirect(nxt, hdrs)
             return
 
@@ -689,7 +731,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path.startswith("/clip/raw/"):
@@ -715,7 +757,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 adblock_status=self.server.services.adblock.get_status(),
                 has_banner=self._has_banner(),
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path == "/toolbox/set-homepage.reg":
@@ -858,7 +900,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 total_packs=len(packs_list),
                 packs_status=self.server.packs.get_status(),
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path.startswith("/depot/download/"):
@@ -904,13 +946,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             if is_admin:
                 page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path.startswith("/games/search-thumb/"):
@@ -948,17 +984,41 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if raw_path.startswith("/games/download-zip/"):
             gid = raw_path[len("/games/download-zip/"):].strip("/")
-            zbytes, zname = self.server.games.build_game_zip_bytes(gid)
-            if not zbytes:
+            tmp_path, zname = self.server.games.build_game_temp_zip(gid)
+            if not tmp_path:
                 self._send_error_page(404, "Not Found", "Requested game archive is not cached on disk.")
                 return
-            self._send_bytes(
-                200,
-                "application/zip",
-                zbytes,
-                {"Content-Disposition": f'attachment; filename="{ascii_safe_header_filename(zname)}"'},
-                send_body=send_body,
-            )
+            try:
+                file_size = os.path.getsize(tmp_path)
+                safe_name = ascii_safe_header_filename(zname)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                self.send_header("Content-Length", str(file_size))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if send_body and file_size > 0:
+                    try:
+                        with open(tmp_path, "rb") as f:
+                            while True:
+                                chunk = f.read(CHUNK_SIZE)
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                        pass
+                else:
+                    try:
+                        self.wfile.flush()
+                    except OSError:
+                        pass
+            finally:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             return
 
         if raw_path.startswith("/games/download-local/"):
@@ -985,7 +1045,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         # Retro Wallpaper Gallery (/wallpapers)
         if raw_path in ("/wallpapers", "/wallpapers/"):
-            self._prepare_render_context(increment=True, send_body=send_body)
+            wall_st = self.server.wallpapers.get_status()
+            self._prepare_render_context(increment=(not wall_st.get("busy")), send_body=send_body)
             wf = (query.get("filter", ["all"])[0] or "all").lower()
             if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
                 wf = "all"
@@ -995,7 +1056,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             page = render_wallpapers_page(
                 wallpapers=w_items,
                 counts=w_counts,
-                wall_status=self.server.wallpapers.get_status(),
+                wall_status=wall_st,
                 wallpapers_dir=self.server.cfg.get_wallpapers_dir(),
                 host_display=self._host_display(),
                 has_banner=self._has_banner(),
@@ -1006,13 +1067,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             if is_admin:
                 page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path.startswith("/wallpapers/thumb/"):
@@ -1078,13 +1133,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             )
             if is_admin:
                 page = _inject_csrf_tokens(page, self.server.get_csrf_token(sess_tok))
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path == "/vault/export.txt":
@@ -1126,7 +1175,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         # File downloads
@@ -1176,13 +1225,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 hub_uptime=format_uptime(time.time() - self.server.started_at),
                 games_summary=self.server.games.get_summary(),
             )
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         # File Explorer (/files/...)
@@ -1217,13 +1260,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         # File Manager: Recursive Search (/files-search)
@@ -1247,7 +1284,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 host_display=self._host_display(),
                 has_banner=self._has_banner(),
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         # File Manager: Inline Image Raw Serving (/files-raw/<rel>) — strictly image files only (prevents stored HTML/SVG XSS)
@@ -1313,7 +1350,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     msg=msg,
                     err=err,
                 )
-                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+                self._send_html(page, send_body=send_body)
                 return
             edit_mode = (query.get("edit", ["0"])[0] == "1")
             try:
@@ -1337,7 +1374,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         # File Manager: New Text File (/files-newfile?in=<rel>)
@@ -1364,7 +1401,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         # File Manager: Properties & Checksums (/files-props/<rel>)
@@ -1403,7 +1440,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 host_display=self._host_display(),
                 has_banner=self._has_banner(),
             )
-            self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"}, send_body=send_body)
+            self._send_html(page, send_body=send_body)
             return
 
         # File Manager: Download Folder as ZIP (/files-zip?path=<rel>)
@@ -1444,13 +1481,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             self._prepare_render_context(increment=False, send_body=send_body)
             page = render_files_fetch_progress_page(job, self._host_display(), self._has_banner())
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         # Admin Login / Logout (unauthenticated routes)
@@ -1467,13 +1498,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 msg=msg,
                 err=err,
             )
-            self._send_bytes(
-                200,
-                "text/html; charset=utf-8",
-                page,
-                {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
-                send_body=send_body,
-            )
+            self._send_html(page, send_body=send_body)
             return
 
         if raw_path == "/admin/logout":
@@ -1768,7 +1793,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     host_display=self._host_display(),
                     has_banner=self._has_banner(),
                 )
-                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                self._send_html(page)
                 return
 
             if op in ("move", "copy"):
@@ -1800,7 +1825,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     host_display=self._host_display(),
                     has_banner=self._has_banner(),
                 )
-                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                self._send_html(page)
                 return
 
             if op == "delete":
@@ -1836,7 +1861,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     host_display=self._host_display(),
                     has_banner=self._has_banner(),
                 )
-                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                self._send_html(page)
                 return
 
             if op == "zip":
@@ -1870,7 +1895,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     host_display=self._host_display(),
                     has_banner=self._has_banner(),
                 )
-                self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                self._send_html(page)
                 return
 
             if op == "props":
@@ -1920,7 +1945,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                         has_banner=self._has_banner(),
                         err=str(exc),
                     )
-                    self._send_bytes(200, "text/html; charset=utf-8", page, {"Cache-Control": "no-cache"})
+                    self._send_html(page)
                 else:
                     self._redirect_with_flash(back_url, err=str(exc))
             return
@@ -2106,8 +2131,8 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._redirect_with_flash("/clip", msg="Deleted clip.")
             return
 
-        # Retro Game Vault (LAN-open Pull / Cancel / Archive.org Import)
-        if raw_path in ("/games/pull", "/games/cancel", "/games/import"):
+        # Retro Game Vault (LAN-open Pull / Cancel / Clear / Archive.org Import)
+        if raw_path in ("/games/pull", "/games/cancel", "/games/clear", "/games/import"):
             form = self._read_form_post()
             pf = (form.get("filter") or "all").lower()
             vm = (form.get("view") or "shelf").lower()
@@ -2116,6 +2141,10 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
             if vm not in ("shelf", "list"):
                 vm = "shelf"
             back_games = f"/games?filter={pf}&view={vm}"
+            if raw_path == "/games/clear":
+                self.server.games.clear_notifications()
+                self._send_redirect(back_games)
+                return
             if raw_path == "/games/pull":
                 gid = (form.get("game_id") or "").strip()
                 ok, text = self.server.games.enqueue_game(gid)
@@ -2135,13 +2164,17 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                     self._redirect_with_flash(back_games, err=str(exc))
                 return
 
-        # Retro Wallpaper Gallery (LAN-open Pull / Cancel / Upload)
-        if raw_path in ("/wallpapers/pull", "/wallpapers/pull-all", "/wallpapers/cancel"):
+        # Retro Wallpaper Gallery (LAN-open Pull / Cancel / Clear / Upload)
+        if raw_path in ("/wallpapers/pull", "/wallpapers/pull-all", "/wallpapers/cancel", "/wallpapers/clear"):
             form = self._read_form_post()
             wf = (form.get("filter") or "all").lower()
             if wf not in ("all", "builtin", "win9x", "winxp", "ready"):
                 wf = "all"
             back_wall = f"/wallpapers?filter={wf}"
+            if raw_path == "/wallpapers/clear":
+                self.server.wallpapers.clear_notifications()
+                self._send_redirect(back_wall)
+                return
             if raw_path == "/wallpapers/pull":
                 wid = (form.get("wallpaper_id") or "").strip()
                 ok, text = self.server.wallpapers.enqueue_wallpapers([wid])
@@ -2294,7 +2327,7 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.server.revoke_admin_session(sess_tok)
                 self._send_redirect(
                     "/admin/login?msg=" + urllib.parse.quote("Logged out."),
-                    {"Set-Cookie": "retrohub_admin=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"},
+                    {"Set-Cookie": "retrohub_admin=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax"},
                 )
                 return
             self._handle_admin_post(raw_path, raw_form)
@@ -2849,8 +2882,26 @@ class RetroHubRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if raw_path == "/admin/vault/delete":
             eid = (form.get("entry_id") or "").strip()
+            vcat = (form.get("cat") or "all").strip()
+            vq = (form.get("q") or "").strip()
+            params = []
+            if vcat and vcat != "all":
+                params.append(("cat", vcat))
+            if vq:
+                params.append(("q", vq))
+            back_vault = "/vault" + ("?" + urllib.parse.urlencode(params) if params else "")
             ok = self.server.vault.delete_entry(eid)
-            self._redirect_with_flash("/vault", msg="Deleted Vault entry." if ok else None, err=None if ok else "Vault entry not found.")
+            self._redirect_with_flash(back_vault, msg="Deleted Vault entry." if ok else None, err=None if ok else "Vault entry not found.")
+            return
+
+        if raw_path == "/admin/vault/restore-defaults":
+            added = self.server.vault.restore_missing_defaults()
+            msg_txt = (
+                f"Restored {added} missing built-in Vault entry(s)."
+                if added
+                else "All built-in Vault entries are already present."
+            )
+            self._redirect_with_flash("/vault", msg=msg_txt)
             return
 
         self._send_error_page(404, "Not Found", "Unknown admin action.")

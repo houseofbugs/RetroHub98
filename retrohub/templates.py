@@ -71,6 +71,20 @@ def _render_led_digits_html(count, large=False):
     )
 
 
+def _clean_theme_next_path(raw_path):
+    """Strip transient msg/err flash query params so switching themes doesn't re-show old banners."""
+    sp = urllib.parse.urlsplit(str(raw_path or "/"))
+    path = sp.path if (sp.path.startswith("/") and not sp.path.startswith("//")) else "/"
+    if not sp.query:
+        return path
+    kept = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(sp.query, keep_blank_values=True)
+        if k not in ("msg", "err")
+    ]
+    return path + ("?" + urllib.parse.urlencode(kept, doseq=True) if kept else "")
+
+
 def _render_theme_titlebar(theme_id, page_title):
     esc_page = html.escape(page_title)
     if theme_id == "winxp":
@@ -297,11 +311,28 @@ def render_shell(
     </td>
   </tr>"""
 
-    logo_cell = ""
-    if has_banner:
+    if theme_id == "bbs":
+        logo_cell = (
+            '<td valign="middle" nowrap style="padding: 2px 8px 2px 4px;">'
+            '<a href="/" style="text-decoration:none; color:#00FF00; font-weight:bold; font-size:12px;">[:: RETROHUB 98 BBS ::]</a>'
+            '</td>'
+        )
+    elif theme_id == "warez":
+        logo_cell = (
+            '<td valign="middle" nowrap style="padding: 2px 8px 2px 4px;">'
+            '<a href="/" style="text-decoration:none; color:#00FFFF; font-weight:bold; font-size:12px;">&lt;:: RETROHUB.98.0DAY ::&gt;</a>'
+            '</td>'
+        )
+    elif has_banner and theme_id == "win98":
         logo_cell = (
             '<td width="196" valign="middle" style="padding: 0px 6px 0px 2px;">'
             f'<a href="/"><img src="/assets/retrohub98-banner.gif?v={WIN98_CSS_VER}" width="190" height="38" border="0" alt="RetroHub 98"></a>'
+            '</td>'
+        )
+    elif has_banner:
+        logo_cell = (
+            '<td width="202" valign="middle" style="padding: 1px 6px 1px 2px;">'
+            f'<span class="banner-plate"><a href="/"><img src="/assets/retrohub98-banner.gif?v={WIN98_CSS_VER}" width="190" height="38" border="0" alt="RetroHub 98"></a></span>'
             '</td>'
         )
     else:
@@ -316,9 +347,10 @@ def render_shell(
         sel = " selected" if (has_override and tid == theme_id) else ""
         theme_opts.append(f'<option value="{tid}"{sel}>{html.escape(tmeta["name"])}</option>')
 
+    clean_next = _clean_theme_next_path(current_path)
     theme_switcher_html = (
         '<form method="GET" action="/theme" style="display:inline; margin:0;">'
-        f'<input type="hidden" name="next" value="{html.escape(current_path)}">'
+        f'<input type="hidden" name="next" value="{html.escape(clean_next)}">'
         '<span style="font-size:10px;">Theme:</span> '
         f'<select name="set" class="input98" style="font-size:10px; padding:1px 2px;">{"".join(theme_opts)}</select>'
         '<input type="submit" value="Go" class="btn98-sm" style="margin-left:2px;">'
@@ -343,7 +375,7 @@ def render_shell(
     if update_notice:
         update_html = (
             '<tr><td style="padding: 4px 4px 0px 4px;">'
-            '<div class="notice-ok" style="background-color:#FFFACD; color:#000000;">'
+            '<div class="notice-warn">'
             f'<img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
             f'<b>Update Available:</b> RetroHub 98 <b>v{html.escape(update_notice["version"])}</b> is ready! '
             '<a href="/admin/settings#updates"><b>View &amp; 1-Click Install in Settings &raquo;</b></a>'
@@ -534,7 +566,7 @@ def render_hub_home(
             f'<div class="cat-subhdr">{html.escape(cat)}</div>'
             f'<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:4px;">{"".join(links_li)}</table>'
         )
-    bookmarks_html = "".join(bm_sections) or '<div style="padding:8px; color:#808080;"><i>No bookmarks configured.</i></div>'
+    bookmarks_html = "".join(bm_sections) or '<div class="muted-text" style="padding:8px;"><i>No bookmarks configured.</i></div>'
 
     # Recent Files
     if recent_files:
@@ -557,7 +589,7 @@ def render_hub_home(
         )
     else:
         recent_html = (
-            '<div class="sunken" style="margin-top: 5px; padding: 6px; color: #808080; text-align: center;">'
+            '<div class="sunken muted-text" style="margin-top: 5px; padding: 6px; text-align: center;">'
             '<i>UPLOAD folder is empty.</i></div>'
         )
 
@@ -587,7 +619,7 @@ def render_hub_home(
                 day_cells.append(
                     f'<td width="33%" align="center" valign="top" style="{bdr} padding:3px 2px;">'
                     f'<b>{html.escape(d["date"])}</b><br>{hi}&deg;/{lo}{unit_sym}<br>'
-                    f'<span style="font-size:10px; color:#555;">{html.escape(d["desc"])}</span></td>'
+                    f'<span class="muted-text" style="font-size:10px;">{html.escape(d["desc"])}</span></td>'
                 )
             if use_c:
                 main_temp = f'{weather["temp_c"]}&deg;C'
@@ -612,7 +644,7 @@ def render_hub_home(
                 '<table width="100%" cellpadding="2" cellspacing="0" border="0">'
                 '<tr>'
                 f'<td valign="middle"><b>{html.escape(weather["location"])}</b> &mdash; {html.escape(weather["condition"])}<br>'
-                f'<span style="font-size:10px; color:#555;">Wind {wind_str} | Humidity {weather["humidity"]}%</span></td>'
+                f'<span class="muted-text" style="font-size:10px;">Wind {wind_str} | Humidity {weather["humidity"]}%</span></td>'
                 f'<td valign="middle" align="right" nowrap><span class="weather-temp">{main_temp}</span></td>'
                 '</tr>'
                 + forecast_row
@@ -622,7 +654,7 @@ def render_hub_home(
             weather_html = (
                 '<div class="group-panel" style="margin-bottom: 8px;">'
                 '<div class="card-title">Local Weather</div>'
-                f'<div class="sunken" style="margin-top: 5px; padding: 6px; color:#666;">{html.escape(weather.get("error", "Unavailable"))} '
+                f'<div class="sunken muted-text" style="margin-top: 5px; padding: 6px;">{html.escape(weather.get("error", "Unavailable"))} '
                 '(<a href="/admin/settings">Configure city</a>)</div></div>'
             )
 
@@ -646,12 +678,12 @@ def render_hub_home(
                 )
             news_inner = '<table width="100%" cellpadding="0" cellspacing="0" border="0">' + "".join(n_rows) + '</table>'
         else:
-            news_inner = '<div style="padding:8px; color:#808080;"><i>Headlines unavailable offline.</i></div>'
+            news_inner = '<div class="muted-text" style="padding:8px;"><i>Headlines unavailable offline.</i></div>'
         news_html = (
             '<div class="group-panel" style="margin-bottom: 8px;">'
             '<div class="card-title"><img src="/icons/news.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Today\'s Headlines (Opens in Browservice)</div>'
             f'<div class="sunken" style="margin-top: 5px;">{news_inner}</div>'
-            '<div style="margin-top: 4px; font-size: 10px; color: #555; text-align: right;"><a href="/admin/settings#headlines">Manage feeds &raquo;</a></div>'
+            '<div class="muted-text" style="margin-top: 4px; font-size: 10px; text-align: right;"><a href="/admin/settings#headlines">Manage feeds &raquo;</a></div>'
             '</div>'
         )
 
@@ -659,7 +691,7 @@ def render_hub_home(
     if latest_clip:
         clip_preview = html.escape(latest_clip["content"][:160]) + ("..." if len(latest_clip["content"]) > 160 else "")
         clip_inner = (
-            f'<b>{html.escape(latest_clip["title"])}</b> <span style="color:#666;">({html.escape(latest_clip["created"])})</span><br>'
+            f'<b>{html.escape(latest_clip["title"])}</b> <span class="muted-text">({html.escape(latest_clip["created"])})</span><br>'
             f'<pre style="margin:4px 0; font-family:\'Courier New\',monospace; font-size:10px; white-space:pre-wrap;">{clip_preview}</pre>'
             '<a class="btn98-sm" href="/clip">Open RetroClip / Paste New</a>'
         )
@@ -671,12 +703,12 @@ def render_hub_home(
     if online_users:
         shown = [html.escape(u) for u in online_users[:8]]
         extra = f" (+{len(online_users) - 8} more)" if len(online_users) > 8 else ""
-        online_names_html = f'<br><span style="font-size:10px; color:#006400;"><b>Online now:</b> {", ".join(shown)}{extra}</span>'
+        online_names_html = f'<br><span class="badge-on" style="font-size:10px;">Online now: {", ".join(shown)}{extra}</span>'
 
     bv_launch = (
         f'<a class="btn98-sm" href="{html.escape(bv_url)}" target="_blank"><b>Launch &raquo;</b></a>'
         if bv_status["running"]
-        else '<span class="btn98-sm" style="color:#808080;">Stopped</span>'
+        else '<span class="btn98-sm muted-text">Stopped</span>'
     )
 
     body = f"""
@@ -777,14 +809,14 @@ def render_hub_home(
                   <tr class="row-a">
                     <td class="file-cell">
                       <img src="/icons/globe.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>Browservice</b> (:{bv_port})<br>
-                      <span style="font-size:10px; color:#555;">Back/Fwd/Home buttons ON | AdBlock: {adblock_status["blocked_count"]:,} blocked</span>
+                      <span class="muted-text" style="font-size:10px;">Back/Fwd/Home buttons ON | AdBlock: {adblock_status["blocked_count"]:,} blocked</span>
                     </td>
                     <td class="file-cell" align="right" nowrap>{_status_badge(bv_status["running"])}<div style="margin-top:2px;">{bv_launch}</div></td>
                   </tr>
                   <tr class="row-b">
                     <td class="file-cell">
                       <img src="/icons/aim.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;<b>AIM / ICQ OSCAR</b><br>
-                      <span style="font-size:10px; color:#555;">Host: <b>{html.escape(adv_host)}:{oscar_port}</b> (TOC :{toc_port}) | {online_count} online / {user_count} users</span>{online_names_html}
+                      <span class="muted-text" style="font-size:10px;">Host: <b>{html.escape(adv_host)}:{oscar_port}</b> (TOC :{toc_port}) | {online_count} online / {user_count} users</span>{online_names_html}
                     </td>
                     <td class="file-cell" align="right" nowrap>{_status_badge(oscar_status["running"])}<div style="margin-top:2px;"><a class="btn98-sm" href="/aim"><b>AIM Sign-Up &raquo;</b></a></div></td>
                   </tr>
@@ -1003,14 +1035,14 @@ def render_directory_page(
 
     if not folders and not files:
         rows_html.append(
-            '<tr class="row-a"><td class="file-cell" colspan="5" align="center" style="padding: 18px; color: #808080;">'
+            '<tr class="row-a"><td class="file-cell muted-text" colspan="5" align="center" style="padding: 18px;">'
             '<i>This folder is empty. Upload files, create a folder, or fetch a URL below.</i></td></tr>'
         )
 
     up_btn_html = (
         f'<a class="btn98" href="{parent_url}">Up</a>&nbsp;'
         if parent_url is not None
-        else '<span class="btn98" style="color: #808080;">Up</span>&nbsp;'
+        else '<span class="btn98 muted-text">Up</span>&nbsp;'
     )
     refresh_url = _files_folder_url(rel_posix, sort_by, order)
     new_file_url = "/files-newfile?in=" + urllib.parse.quote(rel_posix)
@@ -1025,7 +1057,7 @@ def render_directory_page(
             links.append(f'<a href="/files-fetch/status?id={html.escape(fj["id"])}"><b>{html.escape(lbl)}{pct}</b></a>')
         active_fetch_html = (
             '<tr><td style="padding: 2px 4px;">'
-            '<div class="notice-ok" style="background-color:#FFFACD;">'
+            '<div class="notice-warn">'
             '<b>Active URL Download(s):</b> ' + " &nbsp;|&nbsp; ".join(links) +
             '</div></td></tr>'
         )
@@ -1077,7 +1109,7 @@ def render_directory_page(
               <input type="submit" name="op_rename" value="Rename" class="btn98-sm">
               <input type="submit" name="op_move" value="Move" class="btn98-sm">
               <input type="submit" name="op_copy" value="Copy" class="btn98-sm">
-              <input type="submit" name="op_delete" value="Delete" class="btn98-sm" style="color: #800000;">
+              <input type="submit" name="op_delete" value="Delete" class="btn98-sm badge-off">
               <input type="submit" name="op_zip" value="Zip" class="btn98-sm">
               <input type="submit" name="op_extract" value="Extract ZIP" class="btn98-sm">
               <input type="submit" name="op_props" value="Properties" class="btn98-sm">
@@ -1124,13 +1156,13 @@ def render_directory_page(
                   </tr>
                 </table>
               </form>
-              <div id="rh-dropzone" style="display:none; margin-top:4px; padding:7px 6px; border:2px dashed #808080; background-color:#F8F8F8; text-align:center; color:#333333; font-size:10px;">Drag &amp; drop files here from Windows Explorer to upload into this folder</div>
+              <div id="rh-dropzone" class="sunken muted-text" style="display:none; margin-top:4px; padding:7px 6px; border:2px dashed #808080; text-align:center; font-size:10px;">Drag &amp; drop files here from Windows Explorer to upload into this folder</div>
               <div id="rh-up-prog" style="display:none; margin-top:4px;">
                 <div id="rh-up-txt" style="font-size:10px; margin-bottom:2px;">Uploading...</div>
-                <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #808080; background:#FFFFFF; height:14px;">
+                <table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="height:14px;">
                   <tr>
-                    <td id="rh-up-bar" width="1%" bgcolor="#000080" style="color:#FFFFFF; font-size:10px; font-weight:bold; text-align:center;">0%</td>
-                    <td id="rh-up-rem" width="99%" bgcolor="#FFFFFF">&nbsp;</td>
+                    <td id="rh-up-bar" width="1%" class="progress-fill">0%</td>
+                    <td id="rh-up-rem" width="99%" class="progress-rem">&nbsp;</td>
                   </tr>
                 </table>
               </div>
@@ -1190,16 +1222,13 @@ def render_directory_page(
   }}
   dz.ondragover = function(e) {{
     e.preventDefault();
-    dz.style.backgroundColor = "#FFFFE1";
-    dz.style.borderColor = "#000080";
+    dz.style.borderColor = "#008080";
   }};
   dz.ondragleave = function() {{
-    dz.style.backgroundColor = "#F8F8F8";
     dz.style.borderColor = "#808080";
   }};
   dz.ondrop = function(e) {{
     e.preventDefault();
-    dz.style.backgroundColor = "#F8F8F8";
     dz.style.borderColor = "#808080";
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {{
       sendFiles(e.dataTransfer.files);
@@ -1240,7 +1269,7 @@ def render_directory_page(
           <table width="100%" cellpadding="2" cellspacing="0" border="0">
             <tr>
               <td colspan="5">
-                <b>Fetch File from URL</b> <span style="color:#444444;">(Server downloads HTTPS/HTTP links straight into this folder for retro PCs):</span>
+                <b>Fetch File from URL</b> <span class="muted-text">(Server downloads HTTPS/HTTP links straight into this folder for retro PCs):</span>
               </td>
             </tr>
             <tr>
@@ -1366,7 +1395,7 @@ def render_files_transfer_page(mode, cwd_rel, items_info, all_folders, host_disp
             <tr>
               <td valign="top"><b>Items ({len(items_info)}):</b></td>
               <td>
-                <div class="sunken" style="background-color: #FFFFFF; max-height: 220px; overflow: auto;">
+                <div class="sunken" style="max-height: 220px; overflow: auto;">
                   <table width="100%" cellpadding="0" cellspacing="0" border="0">
                     {''.join(item_rows)}
                   </table>
@@ -1416,7 +1445,7 @@ def render_files_delete_confirm_page(cwd_rel, items_info, host_display, has_bann
             grand_total_bytes += tb
             if fc > 0 or dc > 0:
                 has_nonempty_dir = True
-                detail = f'<b style="color:#800000;">NON-EMPTY FOLDER: {fc} file(s), {dc} subfolder(s) ({format_size(tb)})</b>'
+                detail = f'<span class="badge-off">NON-EMPTY FOLDER: {fc} file(s), {dc} subfolder(s) ({format_size(tb)})</span>'
             else:
                 detail = "Empty folder"
             rows.append(
@@ -1434,7 +1463,7 @@ def render_files_delete_confirm_page(cwd_rel, items_info, host_display, has_bann
             )
 
     warn_extra = (
-        '<p style="color:#800000; margin: 4px 0;"><b>WARNING:</b> One or more selected folders are NOT empty! Deleting them will permanently remove all nested files and subfolders.</p>'
+        '<p class="badge-off" style="margin: 4px 0;">WARNING: One or more selected folders are NOT empty! Deleting them will permanently remove all nested files and subfolders.</p>'
         if has_nonempty_dir
         else ""
     )
@@ -1443,7 +1472,7 @@ def render_files_delete_confirm_page(cwd_rel, items_info, host_display, has_bann
   <tr>
     <td style="padding: 6px;">
       <div class="group-panel" style="border-color: #800000;">
-        <div class="section-hdr" style="background-color: #800000;">Confirm Permanent Delete</div>
+        <div class="section-hdr-danger">Confirm Permanent Delete</div>
         <form method="POST" action="/files-delete" style="margin: 6px 0 0 0;">
           {''.join(hidden_inputs)}
           <p style="margin: 4px 0 6px 0;">
@@ -1451,7 +1480,7 @@ def render_files_delete_confirm_page(cwd_rel, items_info, host_display, has_bann
             (total size: <b>{format_size(grand_total_bytes)}</b>)? <b>This cannot be undone.</b>
           </p>
           {warn_extra}
-          <div class="sunken" style="background-color: #FFFFFF; margin: 6px 0;">
+          <div class="sunken" style="margin: 6px 0;">
             <table width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <th class="col-hdr" width="55%">Item</th>
@@ -1461,7 +1490,7 @@ def render_files_delete_confirm_page(cwd_rel, items_info, host_display, has_bann
             </table>
           </div>
           <p style="margin: 8px 0 2px 0;">
-            <input type="submit" value="Yes, Permanently Delete" class="btn98" style="color: #800000; font-weight: bold;">&nbsp;
+            <input type="submit" value="Yes, Permanently Delete" class="btn98-danger">&nbsp;
             <a class="btn98" href="{back_url}">Cancel (Keep Files)</a>
           </p>
         </form>
@@ -1575,7 +1604,7 @@ def render_files_view_page(
           <table width="100%" cellpadding="3" cellspacing="0" border="0">
             <tr>
               <td width="90" nowrap><b>Filename:</b></td>
-              <td><input type="text" name="filename" value="{html.escape(filename or 'notes.txt')}" size="36" class="input98"> <span style="color:#444444;">(e.g. readme.txt, autoexec.bat, tweak.reg, config.ini)</span></td>
+              <td><input type="text" name="filename" value="{html.escape(filename or 'notes.txt')}" size="36" class="input98"> <span class="muted-text">(e.g. readme.txt, autoexec.bat, tweak.reg, config.ini)</span></td>
             </tr>
             <tr>
               <td nowrap><b>Options:</b></td>
@@ -1611,7 +1640,7 @@ def render_files_view_page(
             <td align="right" nowrap><b>{html.escape(filename)}</b> ({format_size(file_size)})</td>
           </tr>
         </table>
-        <div class="sunken" style="background-color: #FFFFFF; padding: 8px; text-align: center;">
+        <div class="sunken" style="padding: 8px; text-align: center;">
           <img src="{raw_img_url}" border="1" alt="{html.escape(filename)}" style="max-width: 100%; height: auto;">
         </div>
         """
@@ -1662,7 +1691,7 @@ def render_files_view_page(
             <td align="right" nowrap><b>{html.escape(filename)}</b> ({format_size(file_size)})</td>
           </tr>
         </table>
-        <div class="sunken" style="background-color: #FFFFFF; padding: 8px; overflow: auto;">
+        <div class="sunken" style="padding: 8px; overflow: auto;">
           <pre style="margin: 0; font-family: 'Courier New', monospace; font-size: 12px; white-space: pre-wrap;">{html.escape(text_content or '')}</pre>
         </div>
         """
@@ -1743,7 +1772,7 @@ def render_files_props_page(
               <td nowrap><b>Checksums:</b></td>
               <td>
                 <a class="btn98" href="{props_url}?hash=1">Compute MD5 / SHA-1 / SHA-256</a>
-                <span style="color:#444444;">(streams file on server; may take a few seconds for large ISOs)</span>
+                <span class="muted-text">(streams file on server; may take a few seconds for large ISOs)</span>
               </td>
             </tr>
             """
@@ -1817,12 +1846,12 @@ def render_files_search_page(query, scope_rel, results, truncated, host_display,
 
     if not rows:
         rows.append(
-            '<tr class="row-a"><td class="file-cell" colspan="4" align="center" style="padding: 18px; color: #808080;">'
+            '<tr class="row-a"><td class="file-cell muted-text" colspan="4" align="center" style="padding: 18px;">'
             f'<i>No files or folders matching "{html.escape(query)}" were found in {html.escape(scope_label)}.</i></td></tr>'
         )
 
     trunc_note = (
-        '<p style="color:#800000; margin: 4px 0;">Showing first 200 matches. Refine your search term to narrow results.</p>'
+        '<p class="badge-off" style="margin: 4px 0;">Showing first 200 matches. Refine your search term to narrow results.</p>'
         if truncated
         else ""
     )
@@ -1849,7 +1878,7 @@ def render_files_search_page(query, scope_rel, results, truncated, host_display,
         </form>
       </div>
       {trunc_note}
-      <div class="sunken" style="background-color: #FFFFFF;">
+      <div class="sunken">
         <table width="100%" cellpadding="0" cellspacing="0" border="0">
           <tr>
             <th class="col-hdr" width="44%">Name</th>
@@ -1889,23 +1918,21 @@ def render_files_fetch_progress_page(job, host_display, has_banner):
     pct = min(100, int(downloaded * 100 / total)) if total > 0 else (100 if state == "done" else 0)
 
     if state == "starting":
-        status_badge = '<b style="color:#000080;">Connecting to remote server...</b>'
+        status_badge = '<b>Connecting to remote server...</b>'
     elif state == "downloading":
-        status_badge = f'<b style="color:#000080;">Downloading... ({pct}% if known)</b>' if total else '<b style="color:#000080;">Downloading...</b>'
-        if total:
-            status_badge = f'<b style="color:#000080;">Downloading... {pct}%</b>'
+        status_badge = f'<b>Downloading... {pct}%</b>' if total else '<b>Downloading...</b>'
     elif state == "done":
-        status_badge = '<b style="color:#006600;">Download Complete!</b>'
+        status_badge = '<span class="badge-on">Download Complete!</span>'
     elif state == "cancelled":
-        status_badge = '<b style="color:#804000;">Download Cancelled</b>'
+        status_badge = '<span class="muted-text"><b>Download Cancelled</b></span>'
     else:
-        status_badge = f'<b style="color:#800000;">Download Failed: {html.escape(job.get("error", "Unknown error"))}</b>'
+        status_badge = f'<span class="badge-off">Download Failed: {html.escape(job.get("error", "Unknown error"))}</span>'
 
     progress_bar = f"""
-      <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border: 2px inset #808080; background-color: #FFFFFF; height: 18px;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="height: 18px;">
         <tr>
-          <td width="{max(1, pct)}%" bgcolor="#000080" style="height: 16px;">&nbsp;</td>
-          <td width="{max(0, 100 - max(1, pct))}%" bgcolor="#FFFFFF">&nbsp;</td>
+          <td width="{max(1, pct)}%" class="progress-fill" style="height: 16px;">{pct}%</td>
+          <td width="{max(0, 100 - max(1, pct))}%" class="progress-rem">&nbsp;</td>
         </tr>
       </table>
     """ if (total > 0 or state == "done") else ""
@@ -1915,7 +1942,7 @@ def render_files_fetch_progress_page(job, host_display, has_banner):
         actions_html = f"""
         <form method="POST" action="/files-fetch/cancel" style="display:inline; margin: 0;">
           <input type="hidden" name="id" value="{html.escape(job['id'])}">
-          <input type="submit" value="Cancel Download" class="btn98" style="color:#800000;">
+          <input type="submit" value="Cancel Download" class="btn98-danger">
         </form>&nbsp;
         <a class="btn98" href="{back_url}">Continue Browsing (Runs in Background)</a>
         """
@@ -2088,7 +2115,7 @@ def render_clip_page(clips, host_display, has_banner, msg=None, err=None):
         clip_cards.append(
             '<div class="group-panel" style="margin-bottom: 8px;">'
             '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-            f'<td><b>{html.escape(c["title"])}</b> <span style="color:#555;">&mdash; {html.escape(c["created"])} ({html.escape(c.get("from_ip", ""))})</span></td>'
+            f'<td><b>{html.escape(c["title"])}</b> <span class="muted-text">&mdash; {html.escape(c["created"])} ({html.escape(c.get("from_ip", ""))})</span></td>'
             f'<td align="right" nowrap>'
             f'<a class="btn98-sm" href="/clip/raw/{cid}">Raw Text</a>&nbsp;'
             f'<form method="POST" action="/clip/delete" style="display:inline; margin:0;">'
@@ -2100,7 +2127,7 @@ def render_clip_page(clips, host_display, has_banner, msg=None, err=None):
         )
     if not clip_cards:
         clip_cards.append(
-            '<div class="sunken" style="padding: 16px; text-align: center; color: #808080;">'
+            '<div class="sunken muted-text" style="padding: 16px; text-align: center;">'
             '<i>No clips saved yet. Paste a URL, Windows product key, or command above!</i></div>'
         )
 
@@ -2167,7 +2194,7 @@ def render_toolbox_page(
     proxy_note = (
         f'<a class="btn98" href="/toolbox/set-proxy-xp.reg"><b>Download Set-AdBlock-Proxy.reg ({lan_ip}:{ab_port})</b></a>'
         if adblock_status.get("expose_lan")
-        else '<span style="color:#666;">Enable "Expose Ad-Block Proxy on LAN" in <a href="/admin/settings">Settings</a> to use on WinXP browsers directly.</span>'
+        else '<span class="muted-text">Enable "Expose Ad-Block Proxy on LAN" in <a href="/admin/settings">Settings</a> to use on WinXP browsers directly.</span>'
     )
 
     body = f"""
@@ -2182,7 +2209,7 @@ def render_toolbox_page(
             <tr class="row-a">
               <td class="file-cell" width="58%">
                 <b>Set IE Home Page to RetroHub 98</b><br>
-                <span style="color:#555;">Works on Windows 95 / 98 / ME / 2000 / XP (<code>REGEDIT4</code>). Double-click the downloaded file to set Internet Explorer's Start Page to <code>{html.escape(hub_url)}</code>.</span>
+                <span class="muted-text">Works on Windows 95 / 98 / ME / 2000 / XP (<code>REGEDIT4</code>). Double-click the downloaded file to set Internet Explorer's Start Page to <code>{html.escape(hub_url)}</code>.</span>
               </td>
               <td class="file-cell" align="right" nowrap>
                 <a class="btn98" href="/toolbox/set-homepage.reg"><b>Download Set-RetroHub-Homepage.reg</b></a>
@@ -2191,7 +2218,7 @@ def render_toolbox_page(
             <tr class="row-b">
               <td class="file-cell">
                 <b>Sync Clock on Windows 95 / 98 / ME</b><br>
-                <span style="color:#555;">For vintage 9x rigs with dead CMOS batteries! Runs <code>NET TIME \\{html.escape(lan_ip)} /SET /YES</code> (drop in <code>StartUp</code> to auto-sync on boot; or point any Win9x SNTP client at <code>{html.escape(lan_ip)}</code> UDP {ntp_status["port"]}).</span>
+                <span class="muted-text">For vintage 9x rigs with dead CMOS batteries! Runs <code>NET TIME \\{html.escape(lan_ip)} /SET /YES</code> (drop in <code>StartUp</code> to auto-sync on boot; or point any Win9x SNTP client at <code>{html.escape(lan_ip)}</code> UDP {ntp_status["port"]}).</span>
               </td>
               <td class="file-cell" align="right" nowrap>
                 <a class="btn98" href="/toolbox/sync-clock-win98.bat"><b>Download Sync-Clock-Win98.bat</b></a>
@@ -2200,7 +2227,7 @@ def render_toolbox_page(
             <tr class="row-a">
               <td class="file-cell">
                 <b>Sync Clock on Windows 2000 / XP (LAN NTP)</b><br>
-                <span style="color:#555;">Configures Windows XP <code>w32tm</code> to sync against RetroHub 98's LAN NTP server at <code>{html.escape(lan_ip)}</code> (UDP {ntp_status["port"]} &mdash; {html.escape(ntp_status["note"])}).</span>
+                <span class="muted-text">Configures Windows XP <code>w32tm</code> to sync against RetroHub 98's LAN NTP server at <code>{html.escape(lan_ip)}</code> (UDP {ntp_status["port"]} &mdash; {html.escape(ntp_status["note"])}).</span>
               </td>
               <td class="file-cell" align="right" nowrap>
                 <a class="btn98" href="/toolbox/sync-clock-xp.bat"><b>Download Sync-Clock-WinXP.bat</b></a>
@@ -2209,7 +2236,7 @@ def render_toolbox_page(
             <tr class="row-b">
               <td class="file-cell">
                 <b>Set WinXP / IE LAN Ad-Blocking Proxy</b><br>
-                <span style="color:#555;">Routes Windows XP IE/system HTTP &amp; HTTPS traffic through RetroHub 98's {adblock_status["domain_count"]:,}-domain AdBlock proxy.</span>
+                <span class="muted-text">Routes Windows XP IE/system HTTP &amp; HTTPS traffic through RetroHub 98's {adblock_status["domain_count"]:,}-domain AdBlock proxy.</span>
               </td>
               <td class="file-cell" align="right" nowrap>{proxy_note}</td>
             </tr>
@@ -2298,7 +2325,7 @@ def render_aim_admin_page(
             flags.append('<span class="tag-pill">Bot</span>')
         if u.get("suspended_status"):
             flags.append(f'<span class="badge-off">Suspended: {html.escape(str(u["suspended_status"]))}</span>')
-        flags_html = " ".join(flags) if flags else '<span style="color:#666666;">Active</span>'
+        flags_html = " ".join(flags) if flags else '<span class="muted-text">Active</span>'
 
         susp_action = "unsuspend" if u.get("suspended_status") else "suspend"
         susp_label = "Unsuspend" if u.get("suspended_status") else "Suspend"
@@ -2331,7 +2358,7 @@ def render_aim_admin_page(
         )
     if not user_rows:
         user_rows.append(
-            '<tr class="row-a"><td class="file-cell" colspan="4" align="center" style="padding:10px; color:#808080;">'
+            '<tr class="row-a"><td class="file-cell muted-text" colspan="4" align="center" style="padding:10px;">'
             '<i>No AIM/ICQ accounts registered yet. Create one below!</i></td></tr>'
         )
 
@@ -2352,7 +2379,7 @@ def render_aim_admin_page(
             f'<input type="submit" value="Kick" class="btn98-danger" style="font-size:10px; padding:1px 6px;"></form></td></tr>'
         )
     if not sess_rows:
-        sess_rows.append('<tr class="row-a"><td class="file-cell" colspan="5" align="center" style="padding:8px; color:#808080;"><i>No users currently signed in.</i></td></tr>')
+        sess_rows.append('<tr class="row-a"><td class="file-cell muted-text" colspan="5" align="center" style="padding:8px;"><i>No users currently signed in.</i></td></tr>')
 
     room_rows = []
     for idx, r in enumerate(rooms):
@@ -2369,7 +2396,7 @@ def render_aim_admin_page(
             f'<input type="submit" value="Delete" class="btn98-danger" style="font-size:10px; padding:1px 6px;"></form></td></tr>'
         )
     if not room_rows:
-        room_rows.append('<tr class="row-a"><td class="file-cell" colspan="3" align="center" style="padding:8px; color:#808080;"><i>No public chat rooms yet.</i></td></tr>')
+        room_rows.append('<tr class="row-a"><td class="file-cell muted-text" colspan="3" align="center" style="padding:8px;"><i>No public chat rooms yet.</i></td></tr>')
 
     api_warn_html = f'<div class="notice-err" style="margin-bottom:6px;">Open OSCAR Management API notice: {html.escape(api_err)}</div>' if api_err else ""
     if oscar_status.get("watchdog_paused") and oscar_status.get("crash_report_name"):
@@ -2489,7 +2516,7 @@ def render_aim_admin_page(
               <div class="card-title">Broadcast IM Announcement</div>
               <form method="POST" action="/admin/aim/broadcast" style="margin: 6px 0 0 0;">
                 <table width="100%" cellpadding="2" cellspacing="0" border="0">
-                  <tr><td width="80"><b>From:</b></td><td><input type="text" name="from" value="{html.escape(users[0].get('screen_name', '') if users else '')}" size="16" class="input98"> <span style="font-size:10px; color:#555;">(existing account)</span></td></tr>
+                  <tr><td width="80"><b>From:</b></td><td><input type="text" name="from" value="{html.escape(users[0].get('screen_name', '') if users else '')}" size="16" class="input98"> <span class="muted-text" style="font-size:10px;">(existing account)</span></td></tr>
                   <tr><td><b>Message:</b></td><td><input type="text" name="message" size="30" class="input98" style="width:95%;"></td></tr>
                   <tr><td><b>URL (opt):</b></td><td><input type="text" name="url" size="30" class="input98" style="width:95%;"></td></tr>
                   <tr><td>&nbsp;</td><td><label><input type="checkbox" name="include_offline" value="1"> Include offline users</label>&nbsp;&nbsp;<input type="submit" value="Broadcast IM" class="btn98"></td></tr>
@@ -2591,12 +2618,12 @@ def render_settings_page(
         size_mb = f"{lat['size_bytes'] / (1024*1024):.1f} MB" if lat.get("size_bytes") else ""
         sha_str = (lat.get("sha256") or "")[:16] + "..." if lat.get("sha256") else "Not provided"
         upd_avail_html = (
-            '<div class="notice-ok" style="margin: 6px 0; background-color: #FFFACD;">'
+            '<div class="notice-warn" style="margin: 6px 0;">'
             f'<b>New Release Ready: RetroHub 98 v{html.escape(lat["version"])}</b> '
             f'{("(Chromium " + html.escape(lat["chromium_version"]) + ")") if lat.get("chromium_version") else ""} '
             f'{size_mb}<br>'
             f'<div style="margin:4px 0; font-size:10px; white-space:pre-wrap;">{notes_html}</div>'
-            f'<span style="font-size:10px; color:#555;">SHA-256: <code>{html.escape(sha_str)}</code></span><br><br>'
+            f'<span class="muted-text" style="font-size:10px;">SHA-256: <code>{html.escape(sha_str)}</code></span><br><br>'
             '<form method="POST" action="/admin/update/apply" style="display:inline; margin:0;">'
             '<input type="submit" value="Download &amp; Install Update Now (1-Click)" class="btn98" style="font-weight:bold;">'
             '</form>'
@@ -2605,7 +2632,7 @@ def render_settings_page(
     elif updater_status.get("state") == "up_to_date":
         upd_avail_html = f'<div style="margin:4px 0;" class="badge-on">RetroHub 98 v{__version__} is up to date!</div>'
     elif updater_status.get("last_error"):
-        upd_avail_html = f'<div style="margin:4px 0; color:#800000;">{html.escape(updater_status["last_error"])}</div>'
+        upd_avail_html = f'<div style="margin:4px 0;" class="badge-off">{html.escape(updater_status["last_error"])}</div>'
 
     bv_auto_chk = "checked" if bcfg.get("auto_start", True) else ""
     bv_bar_chk = "checked" if bcfg.get("show_control_bar", True) else ""
@@ -2672,7 +2699,7 @@ def render_settings_page(
             f'</td></tr>'
         )
     if not rss_rows:
-        rss_rows.append('<tr><td colspan="4" class="file-cell" style="color:#666;"><i>No RSS feeds configured. Add one above or click Reset Defaults.</i></td></tr>')
+        rss_rows.append('<tr><td colspan="4" class="file-cell muted-text"><i>No RSS feeds configured. Add one above or click Reset Defaults.</i></td></tr>')
 
     preset_forms = []
     for pf in PRESET_RSS_FEEDS:
@@ -2711,11 +2738,11 @@ def render_settings_page(
         pid = html.escape(p["id"])
         if p.get("is_active"):
             st_stage = (p.get("active_stage") or "downloading").capitalize()
-            st_html = f'<span style="color:#000080; font-weight:bold;">{st_stage} ({int(p.get("active_pct", 0))}%)</span>'
+            st_html = f'<b>{st_stage} ({int(p.get("active_pct", 0))}%)</b>'
             act_html = f'<input type="submit" name="cancel_{pid}" value="Cancel" class="btn98-danger" style="font-size:10px; padding:1px 6px;">'
             chk_html = '&nbsp;'
         elif p.get("queue_pos"):
-            st_html = f'<span style="color:#805000; font-weight:bold;">Queued (#{int(p["queue_pos"])})</span>'
+            st_html = f'<b>Queued (#{int(p["queue_pos"])})</b>'
             act_html = f'<input type="submit" name="cancel_{pid}" value="Unqueue" class="btn98-sm">'
             chk_html = '&nbsp;'
         elif p.get("installed"):
@@ -2724,22 +2751,21 @@ def render_settings_page(
             chk_html = f'<input type="checkbox" name="pack_ids" value="{pid}">'
         else:
             st_html = (
-                f'<span style="color:#805000; font-weight:bold;">Partial ({p["installed_count"]}/{p["total_count"]})</span>'
+                f'<b>Partial ({p["installed_count"]}/{p["total_count"]})</b>'
                 if p.get("partial")
-                else '<span style="color:#666666;">Not Installed</span>'
+                else '<span class="muted-text">Not Installed</span>'
             )
             btn_lbl = "Queue" if packs_status.get("busy") else "Download"
             act_html = f'<input type="submit" name="install_{pid}" value="{btn_lbl}" class="btn98-sm">'
             chk_html = f'<input type="checkbox" name="pack_ids" value="{pid}">'
         src_label = html.escape(p.get("source") or "GitHub Releases")
-        src_style = 'style="background-color:#FFFACD; border-color:#808000;"' if src_label == "Archive.org" else ""
         pack_rows.append(
             f'<tr class="{cls}">'
             f'<td class="file-cell" align="center" width="24">{chk_html}</td>'
             f'<td class="file-cell">'
             f'  <b>{html.escape(p["name"])}</b> <span class="tag-pill">{html.escape(p.get("os", ""))}</span> '
-            f'  <span class="tag-pill" {src_style}>{src_label}</span><br>'
-            f'  <span style="font-size:10px; color:#555;">{html.escape(p.get("description", ""))}</span>'
+            f'  <span class="tag-pill">{src_label}</span><br>'
+            f'  <span class="muted-text" style="font-size:10px;">{html.escape(p.get("description", ""))}</span>'
             f'</td>'
             f'<td class="file-cell" align="right" nowrap>{format_size(p.get("size_bytes", 0))}</td>'
             f'<td class="file-cell" nowrap>{st_html}</td>'
@@ -2766,26 +2792,26 @@ def render_settings_page(
             live_parts.append(
                 f'<div><b>Background Download ({html.escape(p_active.get("stage", "downloading")).upper()}):</b> '
                 f'{html.escape(p_active["name"])} &mdash; {asz} ({apct}%){aspd}</div>'
-                '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0; border:1px solid #808080; background:#FFFFFF; height:14px;"><tr>'
-                f'<td width="{max(2, apct)}%" bgcolor="#000080" style="color:#FFFFFF; font-size:10px; font-weight:bold; text-align:center;">{apct}%</td>'
-                f'<td width="{max(0, 100 - max(2, apct))}%" bgcolor="#FFFFFF">&nbsp;</td>'
+                '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="margin:4px 0; height:14px;"><tr>'
+                f'<td width="{max(2, apct)}%" class="progress-fill">{apct}%</td>'
+                f'<td width="{max(0, 100 - max(2, apct))}%" class="progress-rem">&nbsp;</td>'
                 '</tr></table>'
             )
         if p_queue:
             q_labels = [f"{i}. {html.escape(q['name'])}" for i, q in enumerate(p_queue, 1)]
             live_parts.append(
-                f'<div style="font-size:10px; color:#333; margin-top:2px;"><b>Up Next in Queue ({len(p_queue)}):</b> '
+                f'<div class="muted-text" style="font-size:10px; margin-top:2px;"><b>Up Next in Queue ({len(p_queue)}):</b> '
                 + " &bull; ".join(q_labels)
                 + '</div>'
             )
         if p_done:
             live_parts.append(
-                f'<div style="color:#006600; margin-top:3px;"><b>Installed:</b> {html.escape(", ".join(p_done))} '
+                f'<div class="badge-on" style="margin-top:3px;">Installed: {html.escape(", ".join(p_done))} '
                 '&nbsp;<a href="/depot"><b>[Open Depot]</b></a></div>'
             )
         for pf in p_fail:
             live_parts.append(
-                f'<div style="color:#800000; margin-top:3px;"><b>Failed ({html.escape(pf["name"])}):</b> {html.escape(pf["error"])}</div>'
+                f'<div class="badge-off" style="margin-top:3px;">Failed ({html.escape(pf["name"])}): {html.escape(pf["error"])}</div>'
             )
 
         ctrl_btns = ['<a class="btn98-sm" href="/admin/settings#packs">Refresh</a>']
@@ -2827,21 +2853,21 @@ def render_settings_page(
           var spd = a.speed_bps ? (" | " + Math.round(a.speed_bps/1024) + " KB/s") : "";
           var sz = a.total ? (fmtMB(a.downloaded) + " / " + fmtMB(a.total)) : fmtMB(a.downloaded);
           h += "<div><b>Background Download (" + esc(a.stage).toUpperCase() + "):</b> " + esc(a.name) + " &mdash; " + sz + " (" + pct + "%)" + spd + "</div>";
-          h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0; border:1px solid #808080; background:#FFFFFF; height:14px;"><tr>';
-          h += '<td width="' + Math.max(2, pct) + '%" bgcolor="#000080" style="color:#FFF; font-size:10px; font-weight:bold; text-align:center;">' + pct + '%</td>';
-          h += '<td width="' + Math.max(0, 100 - Math.max(2, pct)) + '%" bgcolor="#FFFFFF">&nbsp;</td></tr></table>';
+          h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="margin:4px 0; height:14px;"><tr>';
+          h += '<td width="' + Math.max(2, pct) + '%" class="progress-fill">' + pct + '%</td>';
+          h += '<td width="' + Math.max(0, 100 - Math.max(2, pct)) + '%" class="progress-rem">&nbsp;</td></tr></table>';
         }
         if (st.queue && st.queue.length) {
           var qn = [];
           for (var i=0;i<st.queue.length;i++) qn.push((i+1) + ". " + esc(st.queue[i].name));
-          h += '<div style="font-size:10px; color:#333; margin-top:2px;"><b>Up Next in Queue (' + st.queue.length + '):</b> ' + qn.join(" &bull; ") + '</div>';
+          h += '<div class="muted-text" style="font-size:10px; margin-top:2px;"><b>Up Next in Queue (' + st.queue.length + '):</b> ' + qn.join(" &bull; ") + '</div>';
         }
         if (st.completed && st.completed.length) {
-          h += '<div style="color:#006600; margin-top:3px;"><b>Installed:</b> ' + esc(st.completed.join(", ")) + ' &nbsp;<a href="/admin/settings#packs"><b>[Refresh Pack List]</b></a> &nbsp;<a href="/depot"><b>[Open Depot]</b></a></div>';
+          h += '<div class="badge-on" style="margin-top:3px;">Installed: ' + esc(st.completed.join(", ")) + ' &nbsp;<a href="/admin/settings#packs"><b>[Refresh Pack List]</b></a> &nbsp;<a href="/depot"><b>[Open Depot]</b></a></div>';
         }
         if (st.failed && st.failed.length) {
           for (var j=0;j<st.failed.length;j++) {
-            h += '<div style="color:#800000; margin-top:3px;"><b>Failed (' + esc(st.failed[j].name) + '):</b> ' + esc(st.failed[j].error) + '</div>';
+            h += '<div class="badge-off" style="margin-top:3px;">Failed (' + esc(st.failed[j].name) + '): ' + esc(st.failed[j].error) + '</div>';
           }
         }
         if (h) box.innerHTML = h;
@@ -2854,12 +2880,12 @@ def render_settings_page(
 </script>
 """
 
-        bg_col = "#FFFFE1" if p_busy else ("#FFE8E8" if p_fail and not p_done else "#E8FFE8")
+        notice_cls = "notice-warn" if p_busy else ("notice-err" if p_fail and not p_done else "notice-ok")
         packs_busy_html = (
-            f'<div class="sunken" id="pack-bg-panel" style="background-color:{bg_col}; padding: 6px 8px; margin: 4px 0 6px 0;">'
+            f'<div class="{notice_cls}" id="pack-bg-panel" style="margin: 4px 0 6px 0;">'
             f'<div id="pack-bg-live">{"".join(live_parts)}</div>'
             f'<div style="margin-top: 5px;">{"&nbsp;".join(ctrl_btns)} '
-            f'<span style="font-size:10px; color:#555;">&nbsp;(Downloads run in the background — safe to browse other pages)</span></div>'
+            f'<span class="muted-text" style="font-size:10px;">&nbsp;(Downloads run in the background — safe to browse other pages)</span></div>'
             f'</div>{poll_js}'
         )
 
@@ -2895,9 +2921,9 @@ def render_settings_page(
         )
         crash_alert_html = (
             '<div class="group-panel" style="margin-bottom: 8px; border-color: #800000;">'
-            '<div class="card-title" style="background-color: #800000;"><img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Service Watchdog Crash Reports (Sanitized for GitHub Issues)</div>'
+            '<div class="section-hdr-danger"><img src="/icons/shield.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Service Watchdog Crash Reports (Sanitized for GitHub Issues)</div>'
             '<div style="padding: 6px 2px 2px 2px;">'
-            f'<div style="color:#800000;">{paused_line}Download the sanitized report below (passwords &amp; personal files are excluded) and attach it to a GitHub Issue so we can investigate. Click <b>Start</b> on the service once resolved.</div>'
+            f'<div class="badge-off">{paused_line}Download the sanitized report below (passwords &amp; personal files are excluded) and attach it to a GitHub Issue so we can investigate. Click <b>Start</b> on the service once resolved.</div>'
             f'{cr_table}'
             '<div style="margin-top:4px;">'
             '<a class="btn98" href="https://github.com/houseofbugs/RetroHub98/issues/new" target="_blank"><b>Open GitHub Issue (houseofbugs/RetroHub98) &raquo;</b></a>&nbsp;'
@@ -2922,7 +2948,7 @@ def render_settings_page(
               <td>
                 <b>Installed RetroHub 98:</b> v{__version__} &nbsp;|&nbsp;
                 <b>Embedded Browser Engine:</b> {chr_badge}<br>
-                <span style="font-size:10px; color:#444;">CEF Build: <code>{html.escape(bv_info.get("cef_version", "Unknown"))}</code> &nbsp;|&nbsp; Last checked: {html.escape(updater_status.get("last_checked", "Never"))}</span>
+                <span class="muted-text" style="font-size:10px;">CEF Build: <code>{html.escape(bv_info.get("cef_version", "Unknown"))}</code> &nbsp;|&nbsp; Last checked: {html.escape(updater_status.get("last_checked", "Never"))}</span>
               </td>
               <td align="right" nowrap valign="top">
                 <form method="POST" action="/admin/update/check" style="display:inline; margin:0;">
@@ -2939,7 +2965,7 @@ def render_settings_page(
             <table width="100%" cellpadding="2" cellspacing="0" border="0">
               <tr>
                 <td width="160"><b>Update Source URL:</b></td>
-                <td><input type="text" name="manifest_url" value="{html.escape(ucfg.get('manifest_url') or '')}" size="38" class="input98" style="width: 98%; max-width: 420px; box-sizing: border-box;"><br><span style="font-size:10px; color:#555;">(GitHub Releases API or custom HTTPS latest.json)</span></td>
+                <td><input type="text" name="manifest_url" value="{html.escape(ucfg.get('manifest_url') or '')}" size="38" class="input98" style="width: 98%; max-width: 420px; box-sizing: border-box;"><br><span class="muted-text" style="font-size:10px;">(GitHub Releases API or custom HTTPS latest.json)</span></td>
               </tr>
               <tr>
                 <td>&nbsp;</td>
@@ -2959,7 +2985,7 @@ def render_settings_page(
         <div class="card-title"><img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Retro Essentials Pack Manager (GitHub Releases &amp; Archive.org Direct ISOs)</div>
         <div style="padding: 6px 2px 2px 2px;">
           {packs_busy_html}
-          <div style="margin-bottom: 5px; font-size: 10px; color: #444;">
+          <div class="muted-text" style="margin-bottom: 5px; font-size: 10px;">
             Core tools (Patched AIM 5.9, NUSB 3.6e, Windows Installer 2.0, DSClient, DAEMON Tools 3.47, 7-Zip 9.20, TightVNC) are always bundled.
             Optional Win98/XP packs download from GitHub Releases (SHA-256 verified), while classic retail ISOs (Microsoft Plus! 98/XP &amp; PartitionMagic 8.0) pull directly from <b>Archive.org</b> (SHA-1 verified).
           </div>
@@ -2978,7 +3004,7 @@ def render_settings_page(
             </div>
             <div style="margin-top: 6px;">
               <input type="submit" value="Download Selected Packs" class="btn98" style="font-weight:bold;">
-              <span style="font-size:10px; color:#555;">&nbsp;(or click individual Download / Remove buttons per row)</span>
+              <span class="muted-text" style="font-size:10px;">&nbsp;(or click individual Download / Remove buttons per row)</span>
             </div>
           </form>
           <form method="POST" action="/admin/packs/refresh" style="margin: 6px 0 0 0;">
@@ -3038,7 +3064,7 @@ def render_settings_page(
         <form method="POST" action="/admin/settings/save-browservice" style="margin: 6px 0 0 0;">
           <table width="100%" cellpadding="3" cellspacing="0" border="0">
             <tr><td width="180"><b>HTTP Proxy Port:</b></td><td><input type="text" name="port" value="{bcfg.get('port', 8080)}" size="8" class="input98"></td></tr>
-            <tr><td><b>Home / Start Page:</b></td><td><input type="text" name="start_page" value="{html.escape(bcfg.get('start_page') or '')}" size="46" class="input98"> <span style="color:#555;">(blank = RetroHub 98 Start Page)</span></td></tr>
+            <tr><td><b>Home / Start Page:</b></td><td><input type="text" name="start_page" value="{html.escape(bcfg.get('start_page') or '')}" size="46" class="input98"> <span class="muted-text">(blank = RetroHub 98 Start Page)</span></td></tr>
             <tr>
               <td><b>Quality / Zoom / Limit:</b></td>
               <td><select name="default_quality" class="input98">{''.join(qual_opts)}</select>&nbsp;
@@ -3074,11 +3100,11 @@ def render_settings_page(
               </td>
             </tr>
             <tr>
-              <td valign="top"><b>Custom Allowlist:</b><br><span style="font-size:10px; color:#555;">One domain per line</span></td>
+              <td valign="top"><b>Custom Allowlist:</b><br><span class="muted-text" style="font-size:10px;">One domain per line</span></td>
               <td><textarea name="allowlist" rows="2" class="input98" style="width:96%; font-family:'Courier New',monospace;">{html.escape(acfg.get('allowlist') or '')}</textarea></td>
             </tr>
             <tr>
-              <td valign="top"><b>Custom Blocklist:</b><br><span style="font-size:10px; color:#555;">One domain per line</span></td>
+              <td valign="top"><b>Custom Blocklist:</b><br><span class="muted-text" style="font-size:10px;">One domain per line</span></td>
               <td><textarea name="blocklist" rows="2" class="input98" style="width:96%; font-family:'Courier New',monospace;">{html.escape(acfg.get('blocklist') or '')}</textarea></td>
             </tr>
             <tr>
@@ -3098,7 +3124,7 @@ def render_settings_page(
           <table width="100%" cellpadding="3" cellspacing="0" border="0">
             <tr>
               <td width="180"><b>Weather City / ZIP:</b></td>
-              <td><input type="text" name="weather_location" value="{html.escape(pcfg.get('weather_location') or '')}" size="28" class="input98"> <span style="color:#555;">(blank = auto-detect by IP)</span></td>
+              <td><input type="text" name="weather_location" value="{html.escape(pcfg.get('weather_location') or '')}" size="28" class="input98"> <span class="muted-text">(blank = auto-detect by IP)</span></td>
             </tr>
             <tr>
               <td><b>Temperature Unit:</b></td>
@@ -3192,11 +3218,11 @@ def render_settings_page(
           <table width="100%" cellpadding="3" cellspacing="0" border="0">
             <tr>
               <td width="180"><b>Preferred Hub Port:</b></td>
-              <td><input type="text" name="port" value="{hcfg.get('port', 80)}" size="8" class="input98"> <span style="color:#444;">(currently listening on <b>{active_port}</b>; auto-increments if busy, restart to change)</span></td>
+              <td><input type="text" name="port" value="{hcfg.get('port', 80)}" size="8" class="input98"> <span class="muted-text">(currently listening on <b>{active_port}</b>; auto-increments if busy, restart to change)</span></td>
             </tr>
             <tr>
               <td><b>UPLOAD Folder Path:</b></td>
-              <td><input type="text" name="upload_dir" value="{html.escape(hcfg.get('upload_dir') or '')}" size="38" class="input98" style="width: 98%; max-width: 420px; box-sizing: border-box;"><br><span style="color:#444;">Active: <code>{html.escape(upload_dir_effective)}</code></span></td>
+              <td><input type="text" name="upload_dir" value="{html.escape(hcfg.get('upload_dir') or '')}" size="38" class="input98" style="width: 98%; max-width: 420px; box-sizing: border-box;"><br><span class="muted-text">Active: <code>{html.escape(upload_dir_effective)}</code></span></td>
             </tr>
             <tr>
               <td><b>LAN Security:</b></td>
@@ -3207,16 +3233,16 @@ def render_settings_page(
         </form>
       </div>
 
-      <!-- Backup & Migration (Settings, AIM Accounts & Clips) -->
+      <!-- Backup & Migration (Settings, AIM Accounts, Vault, Games & Clips) -->
       <a name="backup"></a>
       <div class="group-panel" style="margin-bottom: 8px;">
-        <div class="card-title"><img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Backup &amp; PC Migration (Settings, AIM Accounts &amp; RetroClip)</div>
+        <div class="card-title"><img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;Backup &amp; PC Migration (Settings, AIM, Vault, Games &amp; Clips)</div>
         <table width="100%" cellpadding="4" cellspacing="0" border="0" style="margin-top: 4px;">
           <tr>
             <td width="180" valign="top"><b>Export Full Backup:</b></td>
             <td>
               <a href="/admin/settings/backup/download" class="btn98"><b>Download Full Backup (.zip)</b></a><br>
-              <span style="font-size: 10px; color: #444;">Saves all Hub Settings, Bookmarks, RSS Feeds, AdBlock lists, RetroClip notes, and the live <b>Open OSCAR AIM/ICQ database</b> (screen names, passwords, buddy lists &amp; chat rooms) into one small portable ZIP. <i>(Large UPLOAD/ &amp; essentials/ folders are not included.)</i></span>
+              <span class="muted-text" style="font-size: 10px;">Saves all Hub Settings, Themes, Bookmarks, RSS Feeds, AdBlock lists, <b>CD-Key &amp; Cheat-Sheet Vault</b>, <b>Imported Game Catalog</b>, <b>Visitor Counter</b>, RetroClip notes, and the live <b>Open OSCAR AIM/ICQ database</b> (screen names, passwords, buddy lists &amp; chat rooms) into one small portable ZIP. <i>(Large UPLOAD/, games/, wallpapers/ &amp; essentials/ media folders are not included.)</i></span>
             </td>
           </tr>
           <tr>
@@ -3226,7 +3252,7 @@ def render_settings_page(
                 <input type="file" name="backup_file" accept=".zip" class="input98">&nbsp;
                 <input type="submit" value="Restore Backup" class="btn98" style="font-weight:bold;"><br>
                 <label style="font-size: 10px;"><input type="checkbox" name="adapt_new_pc" value="1" checked> Adapt for a new PC (auto-detect this PC's LAN IP &amp; default UPLOAD folder)</label><br>
-                <span style="font-size: 10px; color: #555;">Automatically saves a local safety snapshot before restoring and restarts Open OSCAR with your restored AIM accounts.</span>
+                <span class="muted-text" style="font-size: 10px;">Automatically saves a local safety snapshot before restoring and restarts Open OSCAR with your restored AIM accounts.</span>
               </form>
             </td>
           </tr>
@@ -3240,7 +3266,7 @@ def render_settings_page(
           <table width="100%" cellpadding="3" cellspacing="0" border="0">
             <tr>
               <td width="180"><b>New Password:</b></td>
-              <td><input type="password" name="new_password" size="24" class="input98"> <span style="color:#444;">(protects Settings &amp; AIM Admin; default is <code>P4ssw0rd</code>)</span></td>
+              <td><input type="password" name="new_password" size="24" class="input98"> <span class="muted-text">(protects Settings &amp; AIM Admin; default is <code>P4ssw0rd</code>)</span></td>
             </tr>
             <tr>
               <td><b>Confirm New Password:</b></td>
@@ -3274,7 +3300,20 @@ def render_settings_page(
 
 def render_admin_login_page(next_path, host_display, has_banner, msg=None, err=None):
     """Password-only Windows 98 Admin Login dialog (IE 5+ compatible, zero JS)."""
-    safe_next = next_path if (next_path and next_path.startswith("/admin") and not next_path.startswith("//")) else "/admin/settings"
+    np_clean = (next_path or "").strip()
+    if (
+        (
+            np_clean.startswith("/admin")
+            or np_clean in ("/games", "/wallpapers", "/vault")
+            or np_clean.startswith(("/games?", "/wallpapers?", "/vault?"))
+        )
+        and not np_clean.startswith("//")
+        and not np_clean.startswith("/admin/login")
+        and not np_clean.startswith("/admin/logout")
+    ):
+        safe_next = np_clean
+    else:
+        safe_next = "/admin/settings"
     body = f"""
   <tr>
     <td style="padding: 20px 10px;" align="center">
@@ -3286,7 +3325,7 @@ def render_admin_login_page(next_path, host_display, has_banner, msg=None, err=N
           </td>
         </tr>
         <tr>
-          <td style="padding: 14px; background: #C0C0C0; text-align: left;">
+          <td class="win-inner" style="padding: 14px; text-align: left;">
             <p style="margin: 0 0 10px 0;">
               Enter the <b>Admin Password</b> to access Hub Settings and AIM Admin.
             </p>
@@ -3335,8 +3374,8 @@ def render_update_progress_page(updater_status, host_display, has_banner):
 
     bar_html = (
         '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="height:20px;"><tr>'
-        f'<td width="{max(2, pct)}%" bgcolor="#000080" style="color:#FFFFFF; font-weight:bold; text-align:center; font-size:10px;">{pct}%</td>'
-        f'<td width="{max(0, 100 - max(2, pct))}%" bgcolor="#FFFFFF">&nbsp;</td>'
+        f'<td width="{max(2, pct)}%" class="progress-fill">{pct}%</td>'
+        f'<td width="{max(0, 100 - max(2, pct))}%" class="progress-rem">&nbsp;</td>'
         '</tr></table>'
     )
 
@@ -3392,8 +3431,8 @@ def render_packs_progress_page(packs_status, host_display, has_banner):
 
     bar_html = (
         '<table width="100%" cellpadding="0" cellspacing="0" border="0" class="sunken" style="height:20px;"><tr>'
-        f'<td width="{max(2, pct)}%" bgcolor="#000080" style="color:#FFFFFF; font-weight:bold; text-align:center; font-size:10px;">{pct}%</td>'
-        f'<td width="{max(0, 100 - max(2, pct))}%" bgcolor="#FFFFFF">&nbsp;</td>'
+        f'<td width="{max(2, pct)}%" class="progress-fill">{pct}%</td>'
+        f'<td width="{max(0, 100 - max(2, pct))}%" class="progress-rem">&nbsp;</td>'
         '</tr></table>'
     )
 
@@ -3413,7 +3452,7 @@ def render_packs_progress_page(packs_status, host_display, has_banner):
 
     if in_progress:
         extra_msg = (
-            '<p style="font-size:10px; color:#555;">Downloading and verifying checksums in the background (auto-retries on Archive.org drops). '
+            '<p class="muted-text" style="font-size:10px;">Downloading and verifying checksums in the background (auto-retries on Archive.org drops). '
             'You do NOT need to stay on this page &mdash; it keeps running while you browse elsewhere.</p>'
             '<p>'
             '<a class="btn98" href="/admin/settings#packs"><b>Continue Browsing (Runs in Background)</b></a>&nbsp;'
@@ -3486,7 +3525,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
         '<table width="100%" cellpadding="0" cellspacing="2" border="0" style="margin-bottom: 6px;"><tr>'
         '<td width="90" nowrap style="padding-left:2px;"><b>Filter by OS:</b></td>'
         + "".join(filter_cells)
-        + f'<td width="100%" align="right" style="font-size:10px; color:#444;">Showing <b>{avail_count}</b> ready package(s) ({format_size(total_size)})</td>'
+        + f'<td width="100%" align="right" class="muted-text" style="font-size:10px;">Showing <b>{avail_count}</b> ready package(s) ({format_size(total_size)})</td>'
         '</tr></table>'
     )
 
@@ -3498,7 +3537,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
             q_fn = urllib.parse.quote(it["filename"], safe="")
             dl_cell = (
                 f'<a class="btn98" href="/depot/download/{q_fn}"><b>Download</b></a>'
-                f'<div style="margin-top:3px; font-size:10px; color:#555;">{format_size(it["size"])}</div>'
+                f'<div class="muted-text" style="margin-top:3px; font-size:10px;">{format_size(it["size"])}</div>'
             )
             if it.get("helper_url"):
                 dl_cell += f'<div style="margin-top:4px;"><a class="btn98-sm" href="{html.escape(it["helper_url"])}">{html.escape(it.get("helper_label") or "Helper")}</a></div>'
@@ -3510,7 +3549,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
 
             note_html = ""
             if it.get("note"):
-                note_html = f'<div style="margin: 3px 0 3px 20px; padding: 3px 6px; background-color: #FFFFE1; border: 1px solid #808000; color: #800000; font-size: 10px;"><b>{html.escape(it["note"])}</b></div>'
+                note_html = f'<div class="notice-warn" style="margin: 3px 0 3px 20px; padding: 3px 6px; font-size: 10px;"><b>{html.escape(it["note"])}</b></div>'
 
             rows.append(
                 f'<tr class="{cls}">'
@@ -3518,10 +3557,10 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
                 f'  <img src="/icons/{it["icon"]}" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
                 f'  <b>{html.escape(it["name"])}</b> '
                 f'  <span class="tag-pill">{html.escape(it["os"])}</span> '
-                f'  <span style="color:#555; font-size:10px;">v{html.escape(it["version"])}</span><br>'
+                f'  <span class="muted-text" style="font-size:10px;">v{html.escape(it["version"])}</span><br>'
                 f'  <div style="margin: 3px 0 2px 20px;">{html.escape(it["description"])}</div>'
                 f'  {note_html}'
-                f'  <div style="margin-left: 20px; font-size:10px; color:#555;">Credit: {credit_str}</div>'
+                f'  <div class="muted-text" style="margin-left: 20px; font-size:10px;">Credit: {credit_str}</div>'
                 f'</td>'
                 f'<td class="file-cell" align="right" valign="middle" nowrap width="24%">{dl_cell}</td>'
                 f'</tr>'
@@ -3539,7 +3578,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
     if not sections:
         sections.append(
             '<div class="group-panel" style="margin-bottom: 8px;">'
-            '<div class="sunken" style="padding: 14px; text-align: center; color: #666;">'
+            '<div class="sunken muted-text" style="padding: 14px; text-align: center;">'
             '<i>No packages installed for this OS filter yet. Download optional packs in <a href="/admin/settings#packs"><b>Admin Settings &rarr; Pack Manager</b></a>.</i>'
             '</div></div>'
         )
@@ -3581,7 +3620,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
         aname = act.get("name") or packs_status.get("current_pack") or "Essentials Pack"
         apct = int(act.get("pct", packs_status.get("progress_pct", 0)))
         depot_dl_banner = (
-            '<div class="notice-ok" style="margin-bottom: 8px; background-color: #FFFFE1;">'
+            '<div class="notice-warn" style="margin-bottom: 8px;">'
             f'<img src="/icons/disc.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
             f'<b>Background Download Active:</b> {html.escape(aname)} ({apct}%){q_extra} &mdash; '
             'new software will appear here automatically once finished. '
@@ -3603,7 +3642,7 @@ def render_depot_page(items, credits_list, host_display, has_banner, os_filter="
 
       {''.join(sections)}
 
-      <div class="notice-ok" style="margin-bottom: 8px; background-color: #EFEFEF;">
+      <div class="notice-ok" style="margin-bottom: 8px;">
         <b>Optional Essentials Packs:</b> <b>{installed_packs}/{total_packs}</b> optional packs installed (6 GitHub packs + 3 Archive.org ISOs: Plus! 98, Plus! XP &amp; PartitionMagic 8.0).
         <a href="/admin/settings#packs"><b>Manage &amp; Download Packs in Settings &raquo;</b></a>
       </div>
@@ -3659,11 +3698,11 @@ def render_aim_hub_page(
             <table width="100%" cellpadding="3" cellspacing="0" border="0">
               <tr>
                 <td width="125"><b>Desired Screen Name:</b></td>
-                <td><input type="text" name="screen_name" size="22" maxlength="16" class="input98"> <span style="font-size:10px; color:#555;">(3-16 chars, letters/numbers)</span></td>
+                <td><input type="text" name="screen_name" size="22" maxlength="16" class="input98"> <span class="muted-text" style="font-size:10px;">(3-16 chars, letters/numbers)</span></td>
               </tr>
               <tr>
                 <td><b>Password:</b></td>
-                <td><input type="password" name="password" size="22" maxlength="16" class="input98"> <span style="font-size:10px; color:#555;">(4-16 chars for classic AIM)</span></td>
+                <td><input type="password" name="password" size="22" maxlength="16" class="input98"> <span class="muted-text" style="font-size:10px;">(4-16 chars for classic AIM)</span></td>
               </tr>
               <tr>
                 <td><b>Confirm Password:</b></td>
@@ -3679,24 +3718,24 @@ def render_aim_hub_page(
     elif not oscar_status["running"]:
         signup_html = '<div class="notice-err" style="margin-top:6px;">AIM OSCAR Server is currently stopped. Ask the server admin to start it in AIM Admin.</div>'
     else:
-        signup_html = '<div class="sunken" style="margin-top:6px; padding:10px; color:#555;"><i>Public self-registration is disabled by the administrator. Ask your LAN admin to create an account in <a href="/admin/aim">AIM Admin</a>.</i></div>'
+        signup_html = '<div class="sunken muted-text" style="margin-top:6px; padding:10px;"><i>Public self-registration is disabled by the administrator. Ask your LAN admin to create an account in <a href="/admin/aim">AIM Admin</a>.</i></div>'
 
     if aim_client_available:
         dl_aim_html = (
             f'<a class="btn98" href="/depot/download/aim596089_patched.exe"><b>Download Patched AIM 5.9.6089 ({format_size(aim_client_size)})</b></a>'
         )
     else:
-        dl_aim_html = '<span class="btn98" style="color:#808080;">Patched AIM Installer Not Found</span>'
+        dl_aim_html = '<span class="btn98 muted-text">Patched AIM Installer Not Found</span>'
 
     online_html = (
         ", ".join(f'<b>{html.escape(s.get("screen_name", ""))}</b>' for s in sessions)
         if sessions
-        else '<i style="color:#808080;">Nobody online right now — sign in and be the first!</i>'
+        else '<i class="muted-text">Nobody online right now — sign in and be the first!</i>'
     )
     rooms_html = (
         ", ".join(f'<b>{html.escape(r.get("name", ""))}</b> ({len(r.get("participants") or [])})' for r in rooms)
         if rooms
-        else '<i style="color:#808080;">No public chat rooms yet.</i>'
+        else '<i class="muted-text">No public chat rooms yet.</i>'
     )
 
     body = f"""
@@ -3842,6 +3881,14 @@ def render_games_page(
                 f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
                 f'<input type="hidden" name="view" value="{html.escape(vm)}">'
                 '<input type="submit" value="Cancel Downloads" class="btn98-danger" style="font-size:10px; padding:1px 6px;">'
+                '</form>'
+            )
+        elif completed or failed:
+            ctrl_html += (
+                '&nbsp;<form method="POST" action="/games/clear" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="filter" value="{html.escape(pf)}">'
+                f'<input type="hidden" name="view" value="{html.escape(vm)}">'
+                '<input type="submit" value="Dismiss" class="btn98-sm">'
                 '</form>'
             )
         poll_js = ""
@@ -4040,9 +4087,13 @@ def render_games_page(
             search_panel_html = (
                 '<div class="group-panel" style="margin-bottom:8px;">'
                 '<div class="card-title">'
+                '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                f'<td class="card-title" style="border:0; padding:0;">'
                 f'<img src="/icons/globe.gif" width="16" height="16" border="0" align="absmiddle" alt="">&nbsp;'
-                f'Archive.org Search Results for &ldquo;{html.escape(sq)}&rdquo; ({len(search_results)}) '
-                f'&nbsp;<a href="/games?filter={html.escape(pf)}&amp;view={html.escape(vm)}" class="btn98-sm" style="float:right;">Clear Search</a>'
+                f'Archive.org Search Results for &ldquo;{html.escape(sq)}&rdquo; ({len(search_results)})'
+                '</td>'
+                f'<td align="right" nowrap><a href="/games?filter={html.escape(pf)}&amp;view={html.escape(vm)}" class="btn98-sm">Clear Search</a></td>'
+                '</tr></table>'
                 '</div>'
                 f'<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:4px;">{"".join(sr_rows)}</table>'
                 '</div>'
@@ -4161,6 +4212,12 @@ def render_wallpapers_page(
                 '&nbsp;<form method="POST" action="/wallpapers/cancel" style="display:inline; margin:0;">'
                 f'<input type="hidden" name="filter" value="{html.escape(wf)}">'
                 '<input type="submit" value="Cancel" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
+            )
+        elif completed or failed:
+            ctrl += (
+                '&nbsp;<form method="POST" action="/wallpapers/clear" style="display:inline; margin:0;">'
+                f'<input type="hidden" name="filter" value="{html.escape(wf)}">'
+                '<input type="submit" value="Dismiss" class="btn98-sm"></form>'
             )
         meta_ref = '<meta http-equiv="refresh" content="3">' if busy else ""
         status_banner = f'<div class="notice-ok" style="margin-bottom:8px;">{"".join(parts)}<div style="margin-top:4px;">{ctrl}</div></div>'
@@ -4314,6 +4371,8 @@ def render_vault_page(
             rm_cell = (
                 '<form method="POST" action="/admin/vault/delete" style="display:inline; margin:0;">'
                 f'<input type="hidden" name="entry_id" value="{eid}">'
+                f'<input type="hidden" name="cat" value="{html.escape(cat)}">'
+                f'<input type="hidden" name="q" value="{html.escape(q)}">'
                 '<input type="submit" value="Delete" class="btn98-danger" style="font-size:10px; padding:1px 5px;"></form>'
             )
         rows_html.append(
@@ -4352,6 +4411,11 @@ def render_vault_page(
             </tr>
           </table>
         </form>
+        <div style="text-align:right; margin-top:2px;">
+          <form method="POST" action="/admin/vault/restore-defaults" style="display:inline; margin:0;">
+            <input type="submit" value="Restore Missing Built-In Keys" class="btn98-sm">
+          </form>
+        </div>
       </div>"""
     else:
         admin_panel_html = (
@@ -4375,7 +4439,7 @@ def render_vault_page(
             <td align="right" nowrap>
               <form method="GET" action="/vault" style="display:inline; margin:0;">
                 <input type="hidden" name="cat" value="{html.escape(cat)}">
-                <input type="text" name="q" value="{html.escape(q)}" size="16" class="input98" placeholder="Filter...">
+                <b>Find:</b> <input type="text" name="q" value="{html.escape(q)}" size="16" class="input98" placeholder="Filter...">
                 <input type="submit" value="Go" class="btn98-sm">
               </form>&nbsp;
               <a class="btn98-sm" href="/vault/export.txt"><b>Download .txt</b></a>

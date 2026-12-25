@@ -16,6 +16,10 @@ a = Analysis(
     hiddenimports=[
         "pystray._win32",
         "PIL._tkinter_finder",
+        "PIL.BmpImagePlugin",
+        "PIL.GifImagePlugin",
+        "PIL.JpegImagePlugin",
+        "PIL.PngImagePlugin",
     ],
     hookspath=[],
     hooksconfig={},

@@ -147,16 +147,15 @@ def _generate_builtin_bmp(wid, dst_path):
                 line = bytearray(bytes((b, g, r)) * width)
                 # Retro sun circle centered at (400, 210) radius 95
                 dy = y - 210
-                if -95 <= dy <= 95 and (y // 10) % 2 == 0 or y < 210:
-                    if -95 <= dy <= 95:
-                        span = int((95 * 95 - dy * dy) ** 0.5)
-                        st = max(0, 400 - span)
-                        en = min(width, 400 + span)
-                        st_frac = (y - 115) / 190.0
-                        sr, sg, sb = 255, int(230 - 150 * st_frac), int(110 + 70 * (1.0 - st_frac))
-                        pix = bytes((sb, sg, sr))
-                        for x in range(st, en):
-                            line[x * 3:x * 3 + 3] = pix
+                if -95 <= dy <= 95 and (y < 210 or (y // 10) % 2 == 0):
+                    span = int((95 * 95 - dy * dy) ** 0.5)
+                    st = max(0, 400 - span)
+                    en = min(width, 400 + span)
+                    st_frac = (y - 115) / 190.0
+                    sr, sg, sb = 255, int(230 - 150 * st_frac), int(110 + 70 * (1.0 - st_frac))
+                    pix = bytes((sb, sg, sr))
+                    for x in range(st, en):
+                        line[x * 3:x * 3 + 3] = pix
                 return bytes(line)
             if y == horizon or ((y - horizon) % 26 == 0):
                 return b"\xFE\xCD\x01" * width
@@ -353,6 +352,22 @@ class WallpaperManager:
                 self._cancel_event.set()
             return (True, "Cancelled wallpaper downloads.") if had else (False, "No wallpaper downloads running.")
 
+    def clear_notifications(self):
+        with self._lock:
+            self._completed.clear()
+            self._failed.clear()
+
+    def _purge_thumb(self, wid):
+        safe_id = sanitize_filename(wid)
+        if not safe_id:
+            return
+        tpath = os.path.join(self._thumbs_dir(), safe_id + ".jpg")
+        if os.path.isfile(tpath):
+            try:
+                os.remove(tpath)
+            except OSError:
+                pass
+
     def _worker_loop(self):
         adir = self._archive_dir()
         while True:
@@ -363,6 +378,7 @@ class WallpaperManager:
                     return
                 w = self._queue.pop(0)
                 self._active = {"id": w["id"], "title": w["title"]}
+            tmp = None
             try:
                 if self._cancel_event.is_set():
                     raise InterruptedError("Cancelled.")
@@ -390,9 +406,15 @@ class WallpaperManager:
                         pass
                     raise RuntimeError("SHA-1 mismatch.")
                 os.replace(tmp, dst)
+                tmp = None
                 with self._lock:
                     self._completed.append(w["title"])
             except Exception as exc:
+                if tmp and os.path.exists(tmp):
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
                 with self._lock:
                     self._failed.append({"id": w["id"], "title": w["title"], "error": str(exc)})
             finally:
@@ -433,11 +455,14 @@ class WallpaperManager:
         if fp.lower().endswith(".bmp"):
             with open(fp, "rb") as f:
                 return f.read(), base
-        from PIL import Image
-        buf = io.BytesIO()
-        with Image.open(fp) as im:
-            im.convert("RGB").save(buf, format="BMP")
-        return buf.getvalue(), base
+        try:
+            from PIL import Image
+            buf = io.BytesIO()
+            with Image.open(fp) as im:
+                im.convert("RGB").save(buf, format="BMP")
+            return buf.getvalue(), base
+        except Exception:
+            return None, None
 
     def get_thumbnail(self, wid):
         safe_id = sanitize_filename(wid)
@@ -538,6 +563,7 @@ class WallpaperManager:
         with open(tmp, "wb") as f:
             f.write(body_bytes)
         os.replace(tmp, dst)
+        self._purge_thumb("local-" + hashlib.md5(clean.encode("utf-8")).hexdigest()[:10])
         return clean
 
     def remove_wallpaper(self, wid):
@@ -546,6 +572,7 @@ class WallpaperManager:
                 fp = os.path.join(self._archive_dir(), a["local_name"])
                 if os.path.isfile(fp):
                     os.remove(fp)
+                    self._purge_thumb(wid)
                     return True, f"Removed cached wallpaper '{a['title']}'."
                 return False, "Wallpaper is not cached on disk."
         for loc in self._scan_local_uploads():
@@ -553,5 +580,6 @@ class WallpaperManager:
                 fp = os.path.join(self._root(), loc["local_filename"])
                 if os.path.isfile(fp):
                     os.remove(fp)
+                    self._purge_thumb(wid)
                     return True, f"Deleted uploaded wallpaper '{loc['local_filename']}'."
         return False, "Built-in wallpapers cannot be removed."

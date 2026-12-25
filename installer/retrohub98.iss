@@ -2,7 +2,7 @@
 ; Published by Digital Forge Systems (https://dfsys.it)
 
 #define MyAppName "RetroHub 98"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Digital Forge Systems"
 #define MyAppURL "https://dfsys.it"
 #define MyAppExeName "RetroHub98.exe"
@@ -43,7 +43,7 @@ Name: "full"; Description: "Complete Win98 + WinXP Depot (downloads all 6 option
 Name: "custom"; Description: "Custom — choose which GitHub Essentials Packs to download"; Flags: iscustom
 
 [Components]
-Name: "core"; Description: "RetroHub 98 Core (Chromium 156+ Browservice, Open OSCAR AIM, Patched AIM 5.9, NUSB, MSI 2.0, DSClient, DAEMON Tools, 7-Zip, TightVNC)"; Types: compact win98 full custom; Flags: fixed
+Name: "core"; Description: "RetroHub 98 Core (11 Retro Themes, Game/Wallpaper/CD-Key Vaults, Chromium 156+ Browservice, Open OSCAR AIM, Patched AIM 5.9, NUSB, MSI 2.0, DSClient, DAEMON Tools, 7-Zip, TightVNC)"; Types: compact win98 full custom; Flags: fixed
 Name: "packs"; Description: "Optional Essentials Packs (downloaded & SHA-256 verified from GitHub Releases)"; Types: win98 full custom
 Name: "packs\win98_system"; Description: "Win98 SE System Pack (~198 MB — U98SESP3 3.56, IE6 SP1, KernelEx 4.5.2, Shutdown Fix)"; Types: win98 full
 Name: "packs\directx_runtimes"; Description: "DirectX & Gaming Runtimes Pack (~173 MB — DX 9.0c Dec 2006 & Jun 2010, VC++ XP AIO, VB6, OpenAL)"; Types: full

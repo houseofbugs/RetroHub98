@@ -174,6 +174,21 @@ class VaultStore:
             self._entries = copy.deepcopy(DEFAULT_VAULT_ENTRIES)
             self._save_locked()
 
+    def restore_missing_defaults(self):
+        with self._lock:
+            existing_ids = {e.get("id") for e in self._entries}
+            existing_titles = {(e.get("title") or "").strip().lower() for e in self._entries}
+            added = 0
+            for d in DEFAULT_VAULT_ENTRIES:
+                if d["id"] not in existing_ids and d["title"].strip().lower() not in existing_titles:
+                    self._entries.append(copy.deepcopy(d))
+                    existing_ids.add(d["id"])
+                    existing_titles.add(d["title"].strip().lower())
+                    added += 1
+            if added:
+                self._save_locked()
+            return added
+
     def export_text(self):
         items, _ = self.list_entries()
         lines = [

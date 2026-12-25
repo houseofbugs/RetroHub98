@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 import time
 import urllib.error
@@ -686,8 +687,20 @@ class GameLibraryManager:
             platform = "win9x"
         elif bins and cues:
             best_bin = max(bins, key=lambda c: c["size"])
-            best_cue = cues[0]
-            chosen = [best_bin, best_cue]
+            bin_dir = os.path.dirname(best_bin["name"])
+            bin_stem = os.path.splitext(os.path.basename(best_bin["name"]))[0].lower()
+            same_dir_cues = [c for c in cues if os.path.dirname(c["name"]) == bin_dir]
+            matching_cue = next(
+                (c for c in same_dir_cues if os.path.splitext(os.path.basename(c["name"]))[0].lower() == bin_stem),
+                None,
+            )
+            best_cue = matching_cue or (same_dir_cues[0] if same_dir_cues else cues[0])
+            cue_dir = os.path.dirname(best_cue["name"])
+            dir_bins = sorted(
+                (c for c in bins if os.path.dirname(c["name"]) == cue_dir),
+                key=lambda c: c["name"].lower(),
+            )
+            chosen = (dir_bins or [best_bin]) + [best_cue]
             fmt_label = "BIN/CUE"
             platform = "win9x"
         elif zips:
@@ -916,23 +929,49 @@ class GameLibraryManager:
             return fp
         return None
 
-    def build_game_zip_bytes(self, game_id):
+    def build_game_temp_zip(self, game_id):
+        """Stream a game's files into a temporary ZIP on disk so large CD images don't exhaust RAM."""
         g = self._find_game(game_id)
         gdir = self._game_folder(game_id)
         if not g or not gdir or not os.path.isdir(gdir):
             return None, None
-        buf = io.BytesIO()
+        fd, tmp_path = tempfile.mkstemp(prefix="rh98_game_", suffix=".zip")
+        os.close(fd)
         added = 0
-        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
-            for f in g.get("files") or []:
-                lfn = sanitize_filename(f.get("local_name") or "")
-                fp = os.path.join(gdir, lfn) if lfn else ""
-                if fp and os.path.isfile(fp):
-                    zf.write(fp, arcname=lfn)
-                    added += 1
-        if added == 0:
+        try:
+            with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for f in g.get("files") or []:
+                    lfn = sanitize_filename(f.get("local_name") or "")
+                    fp = os.path.join(gdir, lfn) if lfn else ""
+                    if fp and os.path.isfile(fp):
+                        zf.write(fp, arcname=lfn)
+                        added += 1
+            if added == 0:
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+                return None, None
+            return tmp_path, f"{sanitize_filename(game_id)}.zip"
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
+
+    def build_game_zip_bytes(self, game_id):
+        tmp_path, zname = self.build_game_temp_zip(game_id)
+        if not tmp_path:
             return None, None
-        return buf.getvalue(), f"{sanitize_filename(game_id)}.zip"
+        try:
+            with open(tmp_path, "rb") as f:
+                return f.read(), zname
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
     def remove_game(self, game_id):
         with self._lock:

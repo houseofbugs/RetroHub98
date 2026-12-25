@@ -27,12 +27,16 @@ I built RetroHub 98 to solve those exact annoyances for my own setup and collect
 
 **RetroHub 98** runs quietly on one modern Windows 10/11 PC on your home network and gives every retro PC in the house an instant **IE 5+ Start Page &amp; Retro Swiss-Army Knife**:
 
-- **A Real 90s Portal Start Page (`/`):** Fast, clean, plain-HTTP Windows 98 interface built specifically for vintage Internet Explorer (IE 5.0+, RetroZilla, MyPal) and modern browsers alike, complete with retro bookmarks, local weather, and customizable news headlines.
+- **A Real 90s Portal Start Page (`/`):** Fast, clean, plain-HTTP Windows 98 interface built specifically for vintage Internet Explorer (IE 5.0+, RetroZilla, MyPal) and modern browsers alike, complete with retro bookmarks, local weather, customizable news headlines, and a two-tier navigation bar.
+- **11 Vintage IE 5+ Themes &amp; LED Visitor Counter:** Switch seamlessly between **Win98 Classic**, **Windows XP Luna**, **MySpace 2005**, **Tripod 1998** (complete with extra-large 7-segment odometer, under-construction icon, 88&times;31 badges, and `<marquee>`), **Yahoo! 1998**, **CRT / BBS Terminal**, **Win 3.1 Hot Dog Stand**, **2000s Scene / Emo**, **90s Warez / 0day NFO**, **Vaporwave 95**, and **Mac OS 9 Platinum** &mdash; set a global default in Settings or override per PC with a zero-JS persistent cookie!
+- **Archive.org Retro Game Library (`/games`):** Browse 16 curated MS-DOS &amp; Win9x classics (Wolfenstein 3D, DOOM, DOOM II, Oregon Trail, Quake, Return/Revenge of Arcade, Pinball Arcade &amp; more), search Archive.org live, import any `archive.org/details/...` URL, drop local `.zip`/`.iso` files into `games/`, download cached games (including streamed multi-file BIN/CUE ZIPs), or launch DOSBox titles inside Browservice.
+- **Retro Wallpaper Gallery (`/wallpapers`):** Includes 4 built-in pure-Python `800&times;600` 24-bit BMPs, 24 curated Archive.org Win95/2000/XP classics with 1-click background pulling, LAN image uploads, and on-the-fly **Download .BMP** conversion for stock Windows 95/98 rigs without Active Desktop.
+- **CD-Key &amp; Cheat-Sheet Vault (`/vault`):** Shared LAN-readable locker (exportable as `.txt`) pre-seeded with public freeware keys (`3DMark99 MAX`, `3DMark2000`, `3DMark2001 SE`, `Plus! 98/XP`, `PartitionMagic 8.0`) and classic DOS/Win98 snippets (`SET BLASTER`, `MSDOS.SYS`, `NET USE`), with Admin-only editing and restore-defaults support.
 - **Browse the Modern Web from IE 5:** Built-in **Browservice** lets your retro PC search Google and open modern HTTPS sites safely inside IE 5 with **90,000+ ads &amp; trackers blocked automatically** so pages load fast and clean.
 - **Instant File Transfers Without Floppies or USB Drives (`/files/`):** Drop installers, games, drivers, or ZIP files from your modern PC straight into `UPLOAD/` and grab them immediately from your Win98 rig (or send files back the other way). Unzip archives, edit config files, check hashes, or let your modern PC fetch HTTPS links for your retro PC.
 - **Retro Essentials Software Depot (`/depot`):** Ready-to-click installers for **NUSB 3.6e USB drivers**, **Windows 98 SE SP 3.56**, **Windows XP SP3**, **DirectX 9.0c**, **7-Zip**, **DAEMON Tools**, **TightVNC**, **3DMark 99/2000/2001 SE** (with freeware keys!), and optional **Microsoft Plus! 98 / XP** &amp; **PartitionMagic 8.0** ISO packs with clear install-order tips.
 - **Private LAN AIM Chat (`/aim`):** Built-in classic **AIM &amp; ICQ** server! Sign up for screen names right from the browser, download our patched **AIM 5.9** installer (auto-discovers your server on Win95 through Win11), and message across every computer on your desk.
-- **Handy Retro Quality-of-Life Extras:** Share product keys &amp; commands across PCs with **RetroClip** (`/clip`), fix dead CMOS battery clocks in one click on **Windows 98 &amp; XP** (`/toolbox`), set IE's homepage in one click, and manage everything (feeds, bookmarks, packs, AIM accounts, updates) from a password-protected **Admin Panel**.
+- **Handy Retro Quality-of-Life Extras:** Share product keys &amp; commands across PCs with **RetroClip** (`/clip`), fix dead CMOS battery clocks in one click on **Windows 98 &amp; XP** (`/toolbox`), set IE's homepage in one click, migrate everything (Settings, AIM accounts, CD-Key Vault, Custom Game Catalog, Visitor Counter &amp; RetroClip) via 1-click **Backup &amp; Restore**, and manage updates from a password-protected **Admin Panel**.
 
 ---
 
@@ -109,7 +113,7 @@ Every screenshot below was captured straight from a real **Windows 98 SE** PC ru
 
 ## Quick Start (3 Steps)
 
-1. **Install on one modern Windows 10/11 PC:** Run `RetroHub98-Setup-1.0.0.exe` and launch RetroHub 98. Note the LAN address shown in the console or tray menu (for example, `http://192.168.1.50/`).
+1. **Install on one modern Windows 10/11 PC:** Run `RetroHub98-Setup-1.1.0.exe` and launch RetroHub 98. Note the LAN address shown in the console or tray menu (for example, `http://192.168.1.50/`).
 2. **Open Internet Explorer on your Windows 98 or XP PC:** Type that address into the address bar and hit Enter.
 3. **Make it your permanent Start Page:** Click the **Tools** tab in RetroHub 98 and run **Download Set-RetroHub-Homepage.reg** (and grab **Sync-Clock-Win98.bat** / **Sync-Clock-WinXP.bat** if your CMOS battery is dead!).
 
